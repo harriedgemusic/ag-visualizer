@@ -86,6 +86,7 @@ export type WebviewStateMessage = {
   dailyTokenBudget: number
   contextBudget?: ContextBudget
   quota?: QuotaSnapshot
+  activeQuotaModel?: string
   ideUsage?: IdeUsageSummary
   tokenStats?: TokenStats
   sparklineSvg?: string
@@ -117,6 +118,8 @@ export type WebviewStateMessage = {
     ideUsage7d: string
     dailyBudget: string
     quotaSynced: string
+    quotaWindow5h: string
+    quotaWindowWeekly: string
   }
 }
 
@@ -132,3 +135,4 @@ export type WebviewCommandMessage =
   | { type: 'setReplayIndex'; index?: number }
   | { type: 'setDetailLevel'; detailLevel: DetailLevel }
   | { type: 'copyMarkdown' }
+  | { type: 'refreshQuota' }

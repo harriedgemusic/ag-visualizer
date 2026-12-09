@@ -11,14 +11,14 @@ A calm, passive, privacy-first live visual map of **Antigravity IDE** agent acti
 
 ---
 
-## Features (v0.4.0)
+## Features (v0.5.0)
 
-- **Antigravity IDE Quota Pools, Remaining % & 24h / 7d Token Usage**:
-  - **Collapsible Quota & Remaining Card** directly above the breakdown bar showing three complementary levels of remaining capacity:
+- **Live Antigravity Model Quota Pools (5h & Weekly), Current Models & 24h / 7d Token Usage**:
+  - **Collapsible IDE Quota & Tokens Card** directly above the breakdown bar showing three complementary levels of remaining capacity:
     1. **Active Session Context Budget**: used vs. model context limit (`% remaining` + remaining tokens, auto-calibrated by model or `agVisualizer.contextWindowTokens`).
-    2. **Antigravity IDE Model Quota Pools**: per-model remaining %, used %, reset countdown, plan tier badge, and AI credits decoded locally from read-only `state.vscdb` (`antigravityUnifiedStateSync`, zero PII or OAuth fields read).
+    2. **Real Antigravity Model Quota Groups (`5h` & `Weekly`)**: dynamically queries the official read-only `agy usage --json` CLI (non-blocking, throttled, no shell, with local `state.vscdb` fallback and plan/credits metadata merge) to display every currently available model group (e.g. **Gemini Models**: `Gemini 4 Neon`, `Gemini 4 Carbon`, `Gemini 4 Hydrogen`, `Orchestrator (Neon/Carbon/Argon)`; **Claude and GPT models**: `Claude Opus 5.5`, `Claude Sonnet 5.5`), highlighting the active model chip and rendering live `5h` and `Weekly` remaining % bars with reset countdowns and a manual `↻` refresh button.
     3. **Aggregate 24h & 7d IDE Token Usage**: total/input/output tokens, cache hit %, and session count across recent local conversations, plus an optional personal 24h budget meter (`agVisualizer.dailyTokenBudget`).
-  - **Status Bar Quota Indicator**: shows active context %, lowest remaining quota (`Q <pct>%`), and a detailed hover tooltip breakdown (toggleable via `agVisualizer.showQuota`).
+  - **Status Bar Quota Indicator**: shows active context %, tightest remaining quota for the active model family (`Q <pct>%`), and a detailed hover tooltip breakdown with reset countdowns (toggleable via `agVisualizer.showQuota`).
 - **Selectable Detail Levels (`Compact` | `Verbose` | `Debug`)**:
   - Dedicated 3-way segmented bar directly in the panel, interactive switcher in the browser demo, **Select Detail Level** command/view-title icon, and `agVisualizer.detailLevel` setting (default `compact`).
   - **Compact**: calm, folded 16-row activity feed with zero raw content retained.
@@ -39,7 +39,7 @@ A calm, passive, privacy-first live visual map of **Antigravity IDE** agent acti
 - **Per-Step Context Cost (`contextCost`)**: Estimates how many tokens each step added to the context (`+42k`, `~+14k` when shared across 2–3 calls) and totals per station.
 - **Strictly Passive, Read-Only & Privacy-First**:
   - Zero `PreToolUse` hooks (so permission decisions are never intercepted or altered).
-  - Zero network calls, zero child processes, zero file writes — verified by a TypeScript AST capability guard (`scripts/check-surface.mjs`).
+  - Zero network calls, zero file writes, and strictly allowlisted read-only `agy usage --json` (non-shell `execFile`) — verified by a TypeScript AST capability guard (`scripts/check-surface.mjs`).
   - Only names are kept (last 2 path segments, URL hostnames, binary names / short labels); file contents, commands, queries, URL credentials, and prompts are discarded immediately.
 - **7 Languages + `auto`**: English (`en`), Russian (`ru`), Spanish (`es`), French (`fr`), German (`de`), Italian (`it`), Portuguese (`pt`).
 - **Sidebar + Editor Panel + Status Bar + Browser Demo**:
@@ -62,11 +62,11 @@ Search for **`Antigravity Work Map`** (`ag-visualizer.ag-visualizer`) directly i
 
 ### Manual Installation from VSIX
 
-1. Download **`ag-visualizer-0.4.0.vsix`** from [GitHub Releases](https://github.com/harriedgemusic/ag-visualizer/releases/latest).
-2. In **Antigravity IDE**, open the **Extensions** panel (`Cmd+Shift+X` / `Ctrl+Shift+X`), click the **`⋯`** menu at the top-right, choose **Install from VSIX...**, and select `ag-visualizer-0.4.0.vsix`.
+1. Download **`ag-visualizer-0.5.0.vsix`** from [GitHub Releases](https://github.com/harriedgemusic/ag-visualizer/releases/latest).
+2. In **Antigravity IDE**, open the **Extensions** panel (`Cmd+Shift+X` / `Ctrl+Shift+X`), click the **`⋯`** menu at the top-right, choose **Install from VSIX...**, and select `ag-visualizer-0.5.0.vsix`.
    - Or install via CLI:
      ```bash
-     "/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide" --install-extension ag-visualizer-0.4.0.vsix --force
+     "/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide" --install-extension ag-visualizer-0.5.0.vsix --force
      ```
 3. Reload Antigravity IDE (`Developer: Reload Window`), then click the **Work Map** icon in the Activity Bar or run **Antigravity Work Map: Open Beside Chat** from the Command Palette.
 
@@ -78,7 +78,7 @@ cd ag-visualizer
 npm install
 npm run check
 npm run package
-"/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide" --install-extension ag-visualizer-0.4.0.vsix --force
+"/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide" --install-extension ag-visualizer-0.5.0.vsix --force
 ```
 
 ## Standalone Browser Demo
@@ -128,7 +128,7 @@ src/
 ├── extension/   # Antigravity IDE (VS Code) extension host, settings, strict-CSP webview shell
 └── webview/     # Webview client & standalone browser demo entrypoint
 scripts/
-└── check-surface.mjs  # TypeScript AST capability guard (zero net, zero exec, zero fs writes)
+└── check-surface.mjs  # TypeScript AST capability guard (zero net, zero fs writes, strict read-only CLI allowlist)
 test/                  # Unit, privacy canary, performance budget, and reducer regression tests
 ```
 

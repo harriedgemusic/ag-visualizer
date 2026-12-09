@@ -8,7 +8,7 @@ import { drawMap } from '../core/draw'
 import { foldRows, nowParts, VERBOSE_LIST_ROWS } from '../core/feed'
 import { filterBoardByStation, inspectStation } from '../core/inspector'
 import { resolvePalette } from '../core/palette'
-import { computeContextBudget } from '../core/quota'
+import { computeContextBudget, formatResetCountdown, matchActiveModelInQuota } from '../core/quota'
 import { TranscriptReducer } from '../core/reducer'
 import { sliceBoardAt, turnIndices } from '../core/replay'
 import { STATIONS } from '../core/setup'
@@ -18,7 +18,6 @@ import type {
   Board,
   DetailLevel,
   IdeUsageSummary,
-  QuotaModelPool,
   QuotaSnapshot,
   SessionSummary,
   StationId,
@@ -36,26 +35,6 @@ const HIDDEN_KEY = 'agVisualizer.hidden'
 const VIEW_MODE_KEY = 'agVisualizer.viewMode'
 const LONG_LABEL = 44
 const VALID_STATION_IDS = new Set<string>(STATIONS.map(s => s.id))
-
-function pickStatusBarQuotaPool(quota: QuotaSnapshot | undefined, model: string | undefined): QuotaModelPool | undefined {
-  if (!quota || quota.pools.length === 0) return undefined
-  if (model) {
-    const m = model.toLowerCase()
-    const matchers = [
-      (p: QuotaModelPool) => m.includes('opus') && p.label.toLowerCase().includes('opus'),
-      (p: QuotaModelPool) => m.includes('sonnet') && p.label.toLowerCase().includes('sonnet'),
-      (p: QuotaModelPool) => m.includes('flash') && p.label.toLowerCase().includes('flash'),
-      (p: QuotaModelPool) => m.includes('gemini') && p.label.toLowerCase().includes('gemini'),
-      (p: QuotaModelPool) => m.includes('claude') && p.label.toLowerCase().includes('claude'),
-      (p: QuotaModelPool) => m.includes('gpt') && p.label.toLowerCase().includes('gpt'),
-    ]
-    for (const test of matchers) {
-      const hit = quota.pools.find(test)
-      if (hit) return hit
-    }
-  }
-  return [...quota.pools].sort((a, b) => a.remainingPct - b.remainingPct)[0]
-}
 
 function buildRows(board: Board, setup: Setup, stationFilter?: StationId): FeedRowPayload[] {
   const { t } = setup
@@ -147,6 +126,7 @@ class MapController implements vscode.Disposable {
   private _targetDisposables = new Map<vscode.Webview, vscode.Disposable[]>()
   private _panel: vscode.WebviewPanel | undefined
   private _disposables: vscode.Disposable[] = []
+  private _disposed = false
 
   constructor(context: vscode.ExtensionContext) {
     this._context = context
@@ -300,14 +280,22 @@ class MapController implements vscode.Disposable {
       }
 
       if (this._setup.showQuota) {
-        this._quota = await readAntigravityQuota(this._globalStorageParentDir)
         const nowMs = Date.now()
         const maxMtime = this._sessions[0]?.mtimeMs ?? 0
+        const hasNewActivity = maxMtime > this._lastMaxSessionMtime
+        this._quota = await readAntigravityQuota(this._globalStorageParentDir, {
+          forceCliRefresh: forceBroadcast || hasNewActivity,
+          onCliUpdate: () => {
+            if (!this._disposed) {
+              void this.refreshSessions(true).catch(() => {})
+            }
+          },
+        })
         if (
           forceBroadcast ||
           !this._ideUsage ||
           nowMs - this._lastUsagePollMs >= 10_000 ||
-          maxMtime > this._lastMaxSessionMtime
+          hasNewActivity
         ) {
           this._ideUsage = await readIdeTokenUsage(this._sessions, nowMs)
           this._lastUsagePollMs = nowMs
@@ -319,7 +307,9 @@ class MapController implements vscode.Disposable {
         this._mode,
         this._tailer.activeSessionId ?? '',
         this._setup.showQuota ? 1 : 0,
+        this._quota?.source ?? '',
         this._quota?.syncedAtMs ?? 0,
+        this._quota?.pools.map(p => `${p.id}:${p.remainingPct}`).join(',') ?? '',
         this._ideUsage?.last24h.steps ?? 0,
         ...this._sessions
           .filter(s => !s.parentConversationId)
@@ -623,6 +613,10 @@ class MapController implements vscode.Disposable {
         await vscode.env.clipboard.writeText(msgState.markdownReport)
         break
       }
+      case 'refreshQuota': {
+        await this.refreshSessions(true)
+        break
+      }
     }
   }
 
@@ -681,6 +675,7 @@ class MapController implements vscode.Disposable {
       ? computeContextBudget(board, this._setup.contextWindowTokens)
       : undefined
     const quota = this._setup.showQuota ? this._quota : undefined
+    const quotaMatch = quota ? matchActiveModelInQuota(quota, board.model) : undefined
     const ideUsage = this._setup.showQuota ? this._ideUsage : undefined
 
     return {
@@ -730,6 +725,7 @@ class MapController implements vscode.Disposable {
       dailyTokenBudget: this._setup.dailyTokenBudget,
       ...(contextBudget ? { contextBudget } : {}),
       ...(quota ? { quota } : {}),
+      ...(quotaMatch?.matchedModelName ? { activeQuotaModel: quotaMatch.matchedModelName } : {}),
       ...(ideUsage ? { ideUsage } : {}),
       ...(tokenStats ? { tokenStats } : {}),
       ...(sparklineSvg ? { sparklineSvg } : {}),
@@ -761,6 +757,8 @@ class MapController implements vscode.Disposable {
         ideUsage7d: this._setup.t.ideUsage7d,
         dailyBudget: this._setup.t.dailyBudget,
         quotaSynced: this._setup.t.quotaSynced,
+        quotaWindow5h: this._setup.t.quotaWindow5h,
+        quotaWindowWeekly: this._setup.t.quotaWindowWeekly,
       },
     }
   }
@@ -772,7 +770,7 @@ class MapController implements vscode.Disposable {
       bits.push(`${Math.max(0, Math.min(100, Math.round(board.context)))}%`)
     }
     if (this._setup.showQuota) {
-      const pool = pickStatusBarQuotaPool(this._quota, board.model)
+      const pool = matchActiveModelInQuota(this._quota, board.model).pool
       if (pool) {
         bits.push(`Q ${Math.round(pool.remainingPct)}%`)
       }
@@ -790,8 +788,11 @@ class MapController implements vscode.Disposable {
       )
     }
     if (this._setup.showQuota && this._quota?.pools.length) {
+      const nowMs = Date.now()
       for (const p of this._quota.pools) {
-        tipLines.push(`${p.label}: ${p.remainingPct}% ${this._setup.t.remaining}`)
+        const cd = formatResetCountdown(p.resetAtMs, nowMs)
+        const resetBit = cd ? ` · ${this._setup.t.resetsIn} ${cd}` : ''
+        tipLines.push(`${p.label}: ${p.remainingPct}% ${this._setup.t.remaining}${resetBit}`)
       }
     }
     if (this._setup.showQuota && this._ideUsage && this._ideUsage.last24h.totalTokens > 0) {
@@ -821,6 +822,7 @@ class MapController implements vscode.Disposable {
   }
 
   dispose(): void {
+    this._disposed = true
     this.stopDemo()
     if (this._discoveryTimer) {
       clearInterval(this._discoveryTimer)

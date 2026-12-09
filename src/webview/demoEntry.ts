@@ -7,7 +7,7 @@ import { foldRows, nowParts, VERBOSE_LIST_ROWS } from '../core/feed'
 import { filterBoardByStation, inspectStation } from '../core/inspector'
 import { resolvePalette } from '../core/palette'
 import { TranscriptReducer } from '../core/reducer'
-import { computeContextBudget, formatResetCountdown } from '../core/quota'
+import { computeContextBudget, formatResetCountdown, matchActiveModelInQuota } from '../core/quota'
 import { sliceBoardAt } from '../core/replay'
 import { setupFrom, STATIONS, type Setup } from '../core/setup'
 import { computeTokenStats, computeTurnSummaries, drawContextSparkline } from '../core/telemetry'
@@ -81,7 +81,7 @@ let viewMode: 'svg' | 'braille' = 'svg'
 let selectedStation: StationId | undefined
 let selectedStepId: string | undefined
 let turnsExpanded = false
-let quotaExpanded = false
+let quotaExpanded = true
 let replayIndex: number | undefined
 let refreshDemoQuota = (): void => {}
 
@@ -92,16 +92,62 @@ quotaEl.addEventListener('click', (event) => {
   refreshDemoQuota()
 })
 
+const DEMO_GEMINI_MODELS = [
+  'Gemini 4 Neon',
+  'Gemini 4 Carbon',
+  'Gemini 4 Hydrogen',
+  'Orchestrator (Neon)',
+  'Orchestrator (Carbon)',
+  'Orchestrator (Argon)',
+]
+
+const DEMO_3P_MODELS = ['Claude Opus 5.5', 'Claude Sonnet 5.5']
+
 const DEMO_QUOTA: QuotaSnapshot = {
   planName: 'Google AI Pro',
   availableCredits: 950,
   minCredits: 50,
   syncedAtMs: Date.now(),
+  source: 'cli',
   pools: [
-    { id: 'gemini-3-8-pro', label: 'Gemini 3.8 Pro', remainingPct: 78, usedPct: 22, resetAtMs: Date.now() + 2 * 3_600_000 + 40 * 60_000 },
-    { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', remainingPct: 44, usedPct: 56, resetAtMs: Date.now() + 3 * 3_600_000 + 15 * 60_000 },
-    { id: 'gemini-3-8-flash', label: 'Gemini 3.8 Flash', remainingPct: 94, usedPct: 6, resetAtMs: Date.now() + 4 * 3_600_000, badge: 'NEW' },
-    { id: 'gpt-oss-120b', label: 'GPT-OSS 120B', remainingPct: 100, usedPct: 0 },
+    {
+      id: 'gemini-5h',
+      label: 'Gemini Models · 5h',
+      group: 'Gemini Models',
+      window: '5h',
+      models: DEMO_GEMINI_MODELS,
+      remainingPct: 93,
+      usedPct: 7,
+      resetAtMs: Date.now() + 4 * 3_600_000 + 40 * 60_000,
+    },
+    {
+      id: 'gemini-weekly',
+      label: 'Gemini Models · Weekly',
+      group: 'Gemini Models',
+      window: 'weekly',
+      models: DEMO_GEMINI_MODELS,
+      remainingPct: 98.3,
+      usedPct: 1.7,
+      resetAtMs: Date.now() + 6 * 86_400_000 + 22 * 3_600_000,
+    },
+    {
+      id: '3p-5h',
+      label: 'Claude and GPT models · 5h',
+      group: 'Claude and GPT models',
+      window: '5h',
+      models: DEMO_3P_MODELS,
+      remainingPct: 100,
+      usedPct: 0,
+    },
+    {
+      id: '3p-weekly',
+      label: 'Claude and GPT models · Weekly',
+      group: 'Claude and GPT models',
+      window: 'weekly',
+      models: DEMO_3P_MODELS,
+      remainingPct: 100,
+      usedPct: 0,
+    },
   ],
 }
 
@@ -177,13 +223,20 @@ function renderDemoQuota(board: Board, setup: Setup): void {
     const list = document.createElement('div')
     list.className = 'quota-list'
 
-    const addBarRow = (name: string, valText: string, pctFill: number, tone: 'good' | 'warn' | 'bad'): void => {
+    const addBarRow = (
+      parent: HTMLElement,
+      name: string,
+      valText: string,
+      pctFill: number,
+      tone: 'good' | 'warn' | 'bad',
+      isWindow = false,
+    ): void => {
       const item = document.createElement('div')
       item.className = 'quota-item'
       const row = document.createElement('div')
       row.className = 'quota-row'
       const nameEl = document.createElement('span')
-      nameEl.className = 'quota-name'
+      nameEl.className = isWindow ? 'quota-name is-window' : 'quota-name'
       nameEl.textContent = name
       const valEl = document.createElement('span')
       valEl.className = 'quota-val'
@@ -196,11 +249,12 @@ function renderDemoQuota(board: Board, setup: Setup): void {
       fill.style.width = `${Math.max(0, Math.min(100, pctFill))}%`
       bar.appendChild(fill)
       item.append(row, bar)
-      list.appendChild(item)
+      parent.appendChild(item)
     }
 
     if (budget) {
       addBarRow(
+        list,
         'Context Window',
         `${fmtCompact(budget.usedTokens)} / ${fmtCompact(budget.limitTokens)} · ${budget.remainingPct}% ${t.remaining}`,
         budget.remainingPct,
@@ -208,11 +262,56 @@ function renderDemoQuota(board: Board, setup: Setup): void {
       )
     }
 
+    const activeMatch = matchActiveModelInQuota(DEMO_QUOTA, board.model)
+    const grouped = new Map<string, { models: string[]; pools: typeof DEMO_QUOTA.pools }>()
     for (const pool of DEMO_QUOTA.pools) {
-      const cd = formatResetCountdown(pool.resetAtMs, nowMs)
-      const name = pool.badge ? `${pool.label} [${pool.badge}]` : pool.label
-      const cdSuffix = cd ? ` · ${t.resetsIn} ${cd}` : ''
-      addBarRow(name, `${pool.remainingPct}% ${t.remaining} · ${pool.usedPct}% ${t.used}${cdSuffix}`, pool.remainingPct, pillTone(pool.remainingPct))
+      const key = pool.group || pool.label
+      let entry = grouped.get(key)
+      if (!entry) {
+        entry = { models: pool.models ? [...pool.models] : [], pools: [] }
+        grouped.set(key, entry)
+      }
+      entry.pools.push(pool)
+    }
+
+    for (const [groupName, entry] of grouped) {
+      const grp = document.createElement('div')
+      grp.className = 'quota-group'
+      const gh = document.createElement('div')
+      gh.className = 'quota-group-head'
+      gh.textContent = groupName
+      grp.appendChild(gh)
+      if (entry.models.length > 0) {
+        const modelsEl = document.createElement('div')
+        modelsEl.className = 'quota-models'
+        for (const m of entry.models) {
+          const chip = document.createElement('span')
+          const isActive = activeMatch.matchedModelName === m
+          chip.className = isActive ? 'quota-model-chip is-active' : 'quota-model-chip'
+          chip.textContent = isActive ? `● ${m}` : m
+          modelsEl.appendChild(chip)
+        }
+        grp.appendChild(modelsEl)
+      }
+      for (const pool of entry.pools) {
+        const cd = formatResetCountdown(pool.resetAtMs, nowMs)
+        const winLabel =
+          pool.window === '5h'
+            ? t.quotaWindow5h
+            : pool.window === 'weekly'
+              ? t.quotaWindowWeekly
+              : pool.window || pool.label
+        const cdSuffix = cd ? ` · ${t.resetsIn} ${cd}` : ''
+        addBarRow(
+          grp,
+          winLabel,
+          `${pool.remainingPct}% ${t.remaining} · ${pool.usedPct}% ${t.used}${cdSuffix}`,
+          pool.remainingPct,
+          pillTone(pool.remainingPct),
+          true,
+        )
+      }
+      list.appendChild(grp)
     }
 
     if (setup.dailyTokenBudget > 0) {
@@ -220,6 +319,7 @@ function renderDemoQuota(board: Board, setup: Setup): void {
       const remTok = Math.max(0, setup.dailyTokenBudget - used24)
       const remPct = Math.max(0, Math.min(100, Math.round((remTok / setup.dailyTokenBudget) * 1000) / 10))
       addBarRow(
+        list,
         t.dailyBudget,
         `${fmtCompact(used24)} / ${fmtCompact(setup.dailyTokenBudget)} · ${remPct}% ${t.remaining}`,
         remPct,

@@ -3,10 +3,17 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, it } from 'node:test'
-import { computeContextBudget, formatResetCountdown, parseQuotaFromStateSync } from '../src/core/quota'
+import {
+  computeContextBudget,
+  formatResetCountdown,
+  matchActiveModelInQuota,
+  mergeQuotaSnapshots,
+  parseQuotaFromAgyUsageJson,
+  parseQuotaFromStateSync,
+} from '../src/core/quota'
 import { contextWindowFor } from '../src/core/reducer'
 import type { Board } from '../src/core/types'
-import { resolveStateDbCandidates } from '../src/watcher/quota'
+import { resolveAgyBinaryCandidates, resolveStateDbCandidates } from '../src/watcher/quota'
 import { readIdeTokenUsage } from '../src/watcher/usage'
 
 function varint(n: number): Uint8Array {
@@ -316,6 +323,138 @@ describe('Quota & Context Budget Core Module', () => {
       assert.ok(usage.last24h.cacheHitPct >= 0 && usage.last24h.cacheHitPct <= 100)
     } finally {
       await fs.promises.rm(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  it('parses live agy usage --json multi-window model groups, merges plan/credits, and matches active models safely', () => {
+    const sampleCliJson = JSON.stringify({
+      conversation_id: '',
+      status: 'SUCCESS',
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
+            {
+              name: 'Gemini Models',
+              description:
+                'Models within this group: Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Hydrogen, Orchestrator (Neon), Orchestrator (Carbon), Orchestrator (Argon)',
+              buckets: [
+                {
+                  id: 'gemini-weekly',
+                  name: 'Weekly Limit Remaining',
+                  window: 'weekly',
+                  remaining_fraction: 0.9834,
+                  reset_time: '2026-12-16T14:08:21Z',
+                },
+                {
+                  id: 'gemini-5h',
+                  name: 'Five Hour Limit Remaining',
+                  window: '5h',
+                  remaining_fraction: 0.9301,
+                  reset_time: '2026-12-09T19:08:21Z',
+                },
+              ],
+            },
+            {
+              name: 'Claude and GPT models',
+              description: 'Models within this group: Claude Opus 5.5, Claude Sonnet 5.5',
+              buckets: [
+                {
+                  id: '3p-weekly',
+                  name: 'Weekly Limit Remaining',
+                  window: 'weekly',
+                  remaining_fraction: 1,
+                },
+                {
+                  id: '3p-5h',
+                  name: 'Five Hour Limit Remaining',
+                  window: '5h',
+                  remaining_fraction: 0.885,
+                  reset_time: '2026-12-09T19:08:21Z',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    })
+
+    const cliSnap = parseQuotaFromAgyUsageJson(sampleCliJson, 1_796_825_000_000)
+    assert.ok(cliSnap)
+    assert.equal(cliSnap.source, 'cli')
+    assert.equal(cliSnap.pools.length, 4)
+
+    // 5h bucket must be sorted before weekly bucket within each group
+    assert.equal(cliSnap.pools[0]?.id, 'gemini-5h')
+    assert.equal(cliSnap.pools[0]?.group, 'Gemini Models')
+    assert.equal(cliSnap.pools[0]?.window, '5h')
+    assert.equal(cliSnap.pools[0]?.remainingPct, 93)
+    assert.equal(cliSnap.pools[0]?.usedPct, 7)
+    assert.equal(cliSnap.pools[0]?.resetAtMs, Date.parse('2026-12-09T19:08:21Z'))
+    assert.deepEqual(cliSnap.pools[0]?.models, [
+      'Gemini 4 Neon',
+      'Gemini 4 Carbon',
+      'Gemini 4 Hydrogen',
+      'Orchestrator (Neon)',
+      'Orchestrator (Carbon)',
+      'Orchestrator (Argon)',
+    ])
+
+    assert.equal(cliSnap.pools[1]?.id, 'gemini-weekly')
+    assert.equal(cliSnap.pools[1]?.remainingPct, 98.3)
+    assert.equal(cliSnap.pools[2]?.id, '3p-5h')
+    assert.equal(cliSnap.pools[2]?.remainingPct, 88.5)
+    assert.equal(cliSnap.pools[3]?.id, '3p-weekly')
+    assert.equal(cliSnap.pools[3]?.remainingPct, 100)
+
+    // Merge with state.vscdb metadata preserves authoritative CLI pools while adding planName & credits
+    const stateDbFallback = {
+      planName: 'Google AI Pro',
+      availableCredits: 420,
+      minCredits: 50,
+      pools: [{ id: 'claude-opus-5-5', label: 'Claude Opus 5.5', remainingPct: 100, usedPct: 0 }],
+      syncedAtMs: 1_796_824_000_000,
+      source: 'state-db' as const,
+    }
+    const merged = mergeQuotaSnapshots(cliSnap, stateDbFallback)
+    assert.ok(merged)
+    assert.equal(merged.source, 'cli')
+    assert.equal(merged.planName, 'Google AI Pro')
+    assert.equal(merged.availableCredits, 420)
+    assert.equal(merged.minCredits, 50)
+    assert.equal(merged.pools.length, 4)
+    assert.equal(mergeQuotaSnapshots(undefined, stateDbFallback)?.source, 'state-db')
+
+    // Active model matching: picks tightest bucket in matched group & exact Antigravity model name
+    const neonMatch = matchActiveModelInQuota(merged, 'gemini-4-neon-high')
+    assert.equal(neonMatch.pool?.id, 'gemini-5h')
+    assert.equal(neonMatch.matchedModelName, 'Gemini 4 Neon')
+
+    const orchMatch = matchActiveModelInQuota(merged, 'gemini-pro-orchestrator-neon')
+    assert.equal(orchMatch.pool?.id, 'gemini-5h')
+    assert.equal(orchMatch.matchedModelName, 'Orchestrator (Neon)')
+
+    const opusMatch = matchActiveModelInQuota(merged, 'claude-opus-5-5-high')
+    assert.equal(opusMatch.pool?.id, '3p-5h')
+    assert.equal(opusMatch.matchedModelName, 'Claude Opus 5.5')
+
+    // Unknown or injected raw model strings must NEVER be echoed into matchedModelName
+    const injected = matchActiveModelInQuota(merged, '<script>alert(1)</script>')
+    assert.equal(injected.matchedModelName, undefined)
+    assert.equal(injected.pool?.id, '3p-5h') // tightest overall (88.5%)
+
+    // Reject malformed, error-status, or oversized CLI JSON
+    assert.equal(parseQuotaFromAgyUsageJson(undefined, 0), undefined)
+    assert.equal(parseQuotaFromAgyUsageJson('{bad json', 0), undefined)
+    assert.equal(parseQuotaFromAgyUsageJson(JSON.stringify({ status: 'ERROR', command: { data: { groups: [] } } }), 0), undefined)
+    assert.equal(parseQuotaFromAgyUsageJson(' '.repeat(262_145), 0), undefined)
+
+    // Trusted binary candidates are always absolute, non-UNC paths
+    const binCands = resolveAgyBinaryCandidates()
+    assert.ok(binCands.length >= 2)
+    for (const cand of binCands) {
+      assert.equal(path.isAbsolute(cand), true)
+      assert.equal(/^[\\/]{2}/.test(cand), false)
     }
   })
 })

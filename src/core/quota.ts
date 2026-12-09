@@ -294,7 +294,270 @@ export function parseQuotaFromStateSync(
     ...(minCredits !== undefined ? { minCredits } : {}),
     pools,
     syncedAtMs: Number.isFinite(syncedAtMs) ? syncedAtMs : 0,
+    source: 'state-db',
   }
+}
+
+const MAX_USAGE_JSON_CHARS = 262_144
+const MAX_USAGE_GROUPS = 24
+const MAX_USAGE_BUCKETS = 8
+const MAX_GROUP_MODELS = 20
+const MAX_RESET_MS = 10_000_000_000_000
+
+function parseGroupModels(description: unknown): string[] {
+  if (typeof description !== 'string' || !description.trim()) return []
+  const body = description.replace(/^\s*models\s+within\s+this\s+group\s*:\s*/i, '').trim()
+  if (!body || body.length > 2000) return []
+  const seen = new Set<string>()
+  const models: string[] = []
+  for (const part of body.split(',')) {
+    const label = clean(part, 40)
+    if (!label) continue
+    const key = label.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    models.push(label)
+    if (models.length >= MAX_GROUP_MODELS) break
+  }
+  return models
+}
+
+function windowSortRank(win: string | undefined): number {
+  if (!win) return 99
+  const w = win.toLowerCase()
+  if (w === '5h' || w.includes('hour')) return 1
+  if (w === 'daily' || w === '24h' || w.includes('day')) return 2
+  if (w === 'weekly' || w === '7d' || w.includes('week')) return 3
+  return 50
+}
+
+function formatWindowShort(win: string | undefined, fallbackName?: string): string {
+  const w = win?.toLowerCase()
+  if (w === '5h') return '5h'
+  if (w === 'weekly') return 'Weekly'
+  if (w) return clean(win!, 20)
+  if (fallbackName) {
+    const stripped = fallbackName.replace(/\s*limit\s*remaining\s*$/i, '').trim()
+    return clean(stripped || fallbackName, 24)
+  }
+  return ''
+}
+
+/**
+ * Parses live quota groups and multi-window buckets (`5h`, `weekly`) returned by
+ * `agy usage --json`. Strictly extracts sanitized group names, model lists, remaining
+ * percentages, and reset timestamps — ignores all other CLI envelope fields.
+ */
+export function parseQuotaFromAgyUsageJson(
+  raw: string | undefined,
+  syncedAtMs: number,
+): QuotaSnapshot | undefined {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_USAGE_JSON_CHARS) return undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return undefined
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+  const root = parsed as Record<string, unknown>
+  if (typeof root.status === 'string' && root.status.toUpperCase() !== 'SUCCESS') return undefined
+
+  const command = root.command && typeof root.command === 'object' && !Array.isArray(root.command)
+    ? (root.command as Record<string, unknown>)
+    : undefined
+  const data = command?.data && typeof command.data === 'object' && !Array.isArray(command.data)
+    ? (command.data as Record<string, unknown>)
+    : root
+  const rawGroups = Array.isArray(data.groups) ? data.groups : undefined
+  if (!rawGroups || rawGroups.length === 0) return undefined
+
+  const pools: QuotaModelPool[] = []
+  const seenIds = new Set<string>()
+
+  for (const rawGroup of rawGroups.slice(0, MAX_USAGE_GROUPS)) {
+    if (!rawGroup || typeof rawGroup !== 'object' || Array.isArray(rawGroup)) continue
+    const g = rawGroup as Record<string, unknown>
+    const groupName = typeof g.name === 'string' ? clean(g.name, 48) : ''
+    if (!groupName) continue
+    const models = parseGroupModels(g.description)
+    const rawBuckets = Array.isArray(g.buckets) ? g.buckets : []
+    const groupPools: QuotaModelPool[] = []
+
+    for (const rawBucket of rawBuckets.slice(0, MAX_USAGE_BUCKETS)) {
+      if (!rawBucket || typeof rawBucket !== 'object' || Array.isArray(rawBucket)) continue
+      const b = rawBucket as Record<string, unknown>
+      const rawFrac = typeof b.remaining_fraction === 'number' ? b.remaining_fraction : undefined
+      if (rawFrac === undefined || !Number.isFinite(rawFrac)) continue
+      const frac = Math.max(0, Math.min(1, rawFrac))
+      const remainingPct = Math.round(frac * 1000) / 10
+      const usedPct = Math.max(0, Math.min(100, Math.round((100 - remainingPct) * 10) / 10))
+
+      const rawWin = typeof b.window === 'string' ? clean(b.window, 24).toLowerCase() : undefined
+      const rawBucketName = typeof b.name === 'string' ? clean(b.name, 48) : undefined
+      const winShort = formatWindowShort(rawWin, rawBucketName)
+      const label = winShort ? clean(`${groupName} · ${winShort}`, 64) : groupName
+
+      let resetAtMs: number | undefined
+      if (typeof b.reset_time === 'string' && b.reset_time.trim()) {
+        const ts = Date.parse(b.reset_time.trim())
+        if (Number.isFinite(ts) && ts > 0 && ts <= MAX_RESET_MS) {
+          resetAtMs = ts
+        }
+      }
+
+      const baseId = typeof b.id === 'string' ? clean(b.id, 64) : ''
+      let id = baseId ? slugId(baseId) : slugId(`${groupName}-${rawWin || rawBucketName || 'pool'}`)
+      if (seenIds.has(id)) {
+        let suffix = 2
+        while (seenIds.has(`${id}-${suffix}`)) suffix += 1
+        id = `${id}-${suffix}`
+      }
+      seenIds.add(id)
+
+      groupPools.push({
+        id,
+        label,
+        remainingPct,
+        usedPct,
+        ...(resetAtMs !== undefined ? { resetAtMs } : {}),
+        group: groupName,
+        ...(rawWin ? { window: rawWin } : {}),
+        ...(models.length > 0 ? { models } : {}),
+      })
+    }
+
+    groupPools.sort((a, b) => windowSortRank(a.window) - windowSortRank(b.window))
+    pools.push(...groupPools)
+  }
+
+  if (pools.length === 0) return undefined
+  return {
+    pools,
+    syncedAtMs: Number.isFinite(syncedAtMs) ? syncedAtMs : 0,
+    source: 'cli',
+  }
+}
+
+/**
+ * Combines live `agy usage --json` pools with local `state.vscdb` plan/credit metadata.
+ * Falls back cleanly to `state.vscdb` when live CLI pools are unavailable.
+ */
+export function mergeQuotaSnapshots(
+  cli: QuotaSnapshot | undefined,
+  stateDb: QuotaSnapshot | undefined,
+): QuotaSnapshot | undefined {
+  if (cli && cli.pools.length > 0) {
+    return {
+      ...(stateDb?.planName ? { planName: stateDb.planName } : cli.planName ? { planName: cli.planName } : {}),
+      ...(stateDb?.availableCredits !== undefined
+        ? { availableCredits: stateDb.availableCredits }
+        : cli.availableCredits !== undefined
+          ? { availableCredits: cli.availableCredits }
+          : {}),
+      ...(stateDb?.minCredits !== undefined
+        ? { minCredits: stateDb.minCredits }
+        : cli.minCredits !== undefined
+          ? { minCredits: cli.minCredits }
+          : {}),
+      pools: cli.pools,
+      syncedAtMs: cli.syncedAtMs,
+      source: 'cli',
+    }
+  }
+  return stateDb
+}
+
+const EFFORT_STOP_WORDS = new Set(['low', 'medium', 'med', 'high', 'xhigh', 'minimal', 'thinking', 'max', 'none'])
+const GENERIC_FAMILY_TOKENS = new Set(['gemini', 'claude', 'gpt', 'pro', 'model', 'models'])
+
+function modelTokens(raw: string): string[] {
+  return raw
+    .toLowerCase()
+    .replace(/^models\//, '')
+    .split(/[^a-z0-9]+/)
+    .filter(tok => tok.length > 0 && !EFFORT_STOP_WORDS.has(tok))
+}
+
+function pickTightestPool(pools: readonly QuotaModelPool[]): QuotaModelPool | undefined {
+  if (pools.length === 0) return undefined
+  return [...pools].sort((a, b) => {
+    if (a.remainingPct !== b.remainingPct) return a.remainingPct - b.remainingPct
+    return windowSortRank(a.window) - windowSortRank(b.window)
+  })[0]
+}
+
+/**
+ * Matches the active session model identifier (e.g. `gemini-4-neon-high`) against
+ * current quota pools, returning the tightest matching pool and the sanitized model
+ * display name from Antigravity's own model list (never echoing raw transcript text).
+ */
+export function matchActiveModelInQuota(
+  quota: QuotaSnapshot | undefined,
+  rawModel: string | undefined,
+): { pool?: QuotaModelPool; matchedModelName?: string } {
+  if (!quota || quota.pools.length === 0) return {}
+  if (rawModel) {
+    const rawTokens = modelTokens(rawModel)
+    const rawSet = new Set(rawTokens)
+    if (rawSet.size > 0) {
+      let bestScore = 0
+      let bestModelName: string | undefined
+      let bestGroupPools: QuotaModelPool[] = []
+
+      for (const pool of quota.pools) {
+        const candidates = pool.models && pool.models.length > 0 ? pool.models : [pool.label]
+        for (const candidate of candidates) {
+          const candTokens = modelTokens(candidate)
+          if (candTokens.length === 0) continue
+          let hits = 0
+          let specificHits = 0
+          for (const t of candTokens) {
+            if (rawSet.has(t)) {
+              hits += 1
+              if (!GENERIC_FAMILY_TOKENS.has(t)) specificHits += 1
+            }
+          }
+          if (hits === 0) continue
+          const allCandMatched = hits === candTokens.length
+          const exactMatch = allCandMatched && hits === rawSet.size
+          const score = specificHits * 15 + (hits - specificHits) * 5 + (allCandMatched ? 30 : 0) + (exactMatch ? 50 : 0)
+          if (score > bestScore) {
+            bestScore = score
+            bestModelName =
+              pool.models && pool.models.length > 0 && allCandMatched
+                ? candidate
+                : undefined
+            bestGroupPools = pool.group
+              ? quota.pools.filter(p => p.group === pool.group)
+              : [pool]
+          }
+        }
+      }
+
+      if (bestScore >= 15 && bestGroupPools.length > 0) {
+        return {
+          pool: pickTightestPool(bestGroupPools),
+          ...(bestModelName ? { matchedModelName: bestModelName } : {}),
+        }
+      }
+    }
+
+    const m = rawModel.toLowerCase()
+    const familyMatchers = [
+      (p: QuotaModelPool) => m.includes('opus') && p.label.toLowerCase().includes('opus'),
+      (p: QuotaModelPool) => m.includes('sonnet') && p.label.toLowerCase().includes('sonnet'),
+      (p: QuotaModelPool) => m.includes('flash') && p.label.toLowerCase().includes('flash'),
+      (p: QuotaModelPool) => m.includes('gemini') && `${p.group ?? ''} ${p.label}`.toLowerCase().includes('gemini'),
+      (p: QuotaModelPool) => m.includes('claude') && `${p.group ?? ''} ${p.label}`.toLowerCase().includes('claude'),
+      (p: QuotaModelPool) => m.includes('gpt') && `${p.group ?? ''} ${p.label}`.toLowerCase().includes('gpt'),
+    ]
+    for (const test of familyMatchers) {
+      const matched = quota.pools.filter(test)
+      if (matched.length > 0) return { pool: pickTightestPool(matched) }
+    }
+  }
+  return { pool: pickTightestPool(quota.pools) }
 }
 
 /**

@@ -302,6 +302,10 @@ function ensureShell(): {
     })
     quotaWrap.addEventListener('click', ev => {
       if (!state) return
+      if ((ev.target as Element | null)?.closest('#ag-quota-refresh')) {
+        vscode.postMessage({ type: 'refreshQuota' })
+        return
+      }
       if (!(ev.target as Element | null)?.closest('#ag-quota-toggle')) return
       quotaExpanded = !quotaExpanded
       renderQuota(quotaWrap, state)
@@ -365,6 +369,13 @@ function ensureShell(): {
   }
 }
 
+function formatQuotaWindow(win: string | undefined, fallbackLabel: string, s: WebviewStateMessage): string {
+  const w = win?.toLowerCase()
+  if (w === '5h') return s.strings.quotaWindow5h
+  if (w === 'weekly') return s.strings.quotaWindowWeekly
+  return win || fallbackLabel
+}
+
 function renderQuota(wrap: HTMLElement, s: WebviewStateMessage): void {
   const cb = s.contextBudget
   const q = s.quota
@@ -404,20 +415,71 @@ function renderQuota(wrap: HTMLElement, s: WebviewStateMessage): void {
     </div>`)
   }
 
-  if (hasPools) {
-    for (const pool of q!.pools) {
-      const rem = Math.max(0, Math.min(100, pool.remainingPct))
-      const color = rem < 20 ? s.palette.red : rem < 50 ? s.palette.accent : s.palette.mem
-      const countdown = formatCountdown(pool.resetAtMs, nowMs)
-      const resetPart = countdown ? ` · ${escapeHtml(s.strings.resetsIn)} ${escapeHtml(countdown)}` : ''
-      const badgePart = pool.badge ? ` · ${escapeHtml(pool.badge)}` : ''
-      items.push(`<div class="quota-item">
-        <div class="quota-row">
-          <span class="quota-name">${escapeHtml(pool.label)}${badgePart}</span>
-          <span class="quota-val"><strong>${rem}%</strong> ${escapeHtml(s.strings.remaining)} · ${pool.usedPct}% ${escapeHtml(s.strings.used)}${resetPart}</span>
-        </div>
-        <div class="quota-bar"><div class="quota-fill" style="width:${Math.max(rem > 0 ? 2 : 0, rem)}%;background:${escapeHtml(color)}"></div></div>
-      </div>`)
+  if (hasPools && q) {
+    const hasGrouped = q.pools.some(p => Boolean(p.group))
+    if (hasGrouped) {
+      const grouped = new Map<string, { models: string[]; pools: typeof q.pools }>()
+      for (const pool of q.pools) {
+        const key = pool.group || pool.label
+        let bucket = grouped.get(key)
+        if (!bucket) {
+          bucket = { models: pool.models ? [...pool.models] : [], pools: [] }
+          grouped.set(key, bucket)
+        } else if (bucket.models.length === 0 && pool.models?.length) {
+          bucket.models = [...pool.models]
+        }
+        bucket.pools.push(pool)
+      }
+
+      for (const [groupName, entry] of grouped) {
+        const modelsHtml =
+          entry.models.length > 0
+            ? `<div class="quota-models">${entry.models
+                .map(m => {
+                  const isActive = s.activeQuotaModel === m
+                  return `<span class="quota-model-chip${isActive ? ' is-active' : ''}">${isActive ? '● ' : ''}${escapeHtml(m)}</span>`
+                })
+                .join('')}</div>`
+            : ''
+
+        const barsHtml = entry.pools
+          .map(pool => {
+            const rem = Math.max(0, Math.min(100, pool.remainingPct))
+            const color = rem < 20 ? s.palette.red : rem < 50 ? s.palette.accent : s.palette.mem
+            const countdown = formatCountdown(pool.resetAtMs, nowMs)
+            const resetPart = countdown ? ` · ${escapeHtml(s.strings.resetsIn)} ${escapeHtml(countdown)}` : ''
+            const winLabel = formatQuotaWindow(pool.window, pool.label, s)
+            return `<div class="quota-item">
+              <div class="quota-row">
+                <span class="quota-name is-window">${escapeHtml(winLabel)}</span>
+                <span class="quota-val"><strong>${rem}%</strong> ${escapeHtml(s.strings.remaining)} · ${pool.usedPct}% ${escapeHtml(s.strings.used)}${resetPart}</span>
+              </div>
+              <div class="quota-bar"><div class="quota-fill" style="width:${Math.max(rem > 0 ? 2 : 0, rem)}%;background:${escapeHtml(color)}"></div></div>
+            </div>`
+          })
+          .join('')
+
+        items.push(`<div class="quota-group">
+          <div class="quota-group-head"><span>${escapeHtml(groupName)}</span></div>
+          ${modelsHtml}
+          ${barsHtml}
+        </div>`)
+      }
+    } else {
+      for (const pool of q!.pools) {
+        const rem = Math.max(0, Math.min(100, pool.remainingPct))
+        const color = rem < 20 ? s.palette.red : rem < 50 ? s.palette.accent : s.palette.mem
+        const countdown = formatCountdown(pool.resetAtMs, nowMs)
+        const resetPart = countdown ? ` · ${escapeHtml(s.strings.resetsIn)} ${escapeHtml(countdown)}` : ''
+        const badgePart = pool.badge ? ` · ${escapeHtml(pool.badge)}` : ''
+        items.push(`<div class="quota-item">
+          <div class="quota-row">
+            <span class="quota-name">${escapeHtml(pool.label)}${badgePart}</span>
+            <span class="quota-val"><strong>${rem}%</strong> ${escapeHtml(s.strings.remaining)} · ${pool.usedPct}% ${escapeHtml(s.strings.used)}${resetPart}</span>
+          </div>
+          <div class="quota-bar"><div class="quota-fill" style="width:${Math.max(rem > 0 ? 2 : 0, rem)}%;background:${escapeHtml(color)}"></div></div>
+        </div>`)
+      }
     }
   }
 
@@ -462,6 +524,7 @@ function renderQuota(wrap: HTMLElement, s: WebviewStateMessage): void {
       <span class="quota-badges">
         ${q?.planName ? `<span class="quota-plan">${escapeHtml(q.planName)}</span>` : ''}
         ${headlineText ? `<span class="quota-pill" style="color:${escapeHtml(headlineColor)}">${escapeHtml(headlineText)}</span>` : ''}
+        <button type="button" class="quota-refresh" id="ag-quota-refresh" title="Refresh quota">↻</button>
       </span>
     </div>
     ${quotaExpanded ? `<div class="quota-list">${items.join('')}</div>${footHtml}` : ''}

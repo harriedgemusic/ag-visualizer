@@ -39,6 +39,9 @@ export type QuotaModelPool = {
   usedPct: number
   resetAtMs?: number
   badge?: string
+  group?: string
+  window?: string
+  models?: string[]
 }
 
 export type QuotaSnapshot = {
@@ -47,6 +50,7 @@ export type QuotaSnapshot = {
   minCredits?: number
   pools: QuotaModelPool[]
   syncedAtMs: number
+  source?: 'cli' | 'state-db'
 }
 
 export type IdeUsageWindow = {

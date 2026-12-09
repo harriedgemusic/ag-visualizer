@@ -57,6 +57,8 @@ export type Strings = {
   ideUsage7d: string
   dailyBudget: string
   quotaSynced: string
+  quotaWindow5h: string
+  quotaWindowWeekly: string
 }
 
 const en: Strings = {
@@ -127,6 +129,8 @@ const en: Strings = {
   ideUsage7d: '7d',
   dailyBudget: '24h budget',
   quotaSynced: 'synced',
+  quotaWindow5h: '5h limit',
+  quotaWindowWeekly: 'Weekly limit',
 }
 
 const ru: Strings = {
@@ -197,6 +201,8 @@ const ru: Strings = {
   ideUsage7d: '7д',
   dailyBudget: 'лимит 24ч',
   quotaSynced: 'синхр.',
+  quotaWindow5h: 'лимит 5ч',
+  quotaWindowWeekly: 'недельный лимит',
 }
 
 const es: Strings = {
@@ -267,6 +273,8 @@ const es: Strings = {
   ideUsage7d: '7d',
   dailyBudget: 'límite 24h',
   quotaSynced: 'sinc.',
+  quotaWindow5h: 'límite 5h',
+  quotaWindowWeekly: 'límite semanal',
 }
 
 const fr: Strings = {
@@ -337,6 +345,8 @@ const fr: Strings = {
   ideUsage7d: '7j',
   dailyBudget: 'budget 24h',
   quotaSynced: 'synchro',
+  quotaWindow5h: 'limite 5h',
+  quotaWindowWeekly: 'limite hebdo',
 }
 
 const de: Strings = {
@@ -407,6 +417,8 @@ const de: Strings = {
   ideUsage7d: '7T',
   dailyBudget: '24h-Budget',
   quotaSynced: 'Stand',
+  quotaWindow5h: '5h-Limit',
+  quotaWindowWeekly: 'Wochenlimit',
 }
 
 const it: Strings = {
@@ -477,6 +489,8 @@ const it: Strings = {
   ideUsage7d: '7g',
   dailyBudget: 'budget 24h',
   quotaSynced: 'sinc.',
+  quotaWindow5h: 'limite 5h',
+  quotaWindowWeekly: 'limite settimanale',
 }
 
 const pt: Strings = {
@@ -547,6 +561,8 @@ const pt: Strings = {
   ideUsage7d: '7d',
   dailyBudget: 'limite 24h',
   quotaSynced: 'sinc.',
+  quotaWindow5h: 'limite 5h',
+  quotaWindowWeekly: 'limite semanal',
 }
 
 export const LANGUAGES = ['en', 'ru', 'es', 'fr', 'de', 'it', 'pt'] as const

@@ -5,6 +5,7 @@ import ts from 'typescript'
 const ROOT = process.cwd()
 const SRC_DIR = path.join(ROOT, 'src')
 const CORE_DIR = path.join(SRC_DIR, 'core')
+const ALLOWED_AGY_CLI_FILE = path.join(SRC_DIR, 'watcher', 'quota.ts')
 
 function walk(dir) {
   const out = []
@@ -196,15 +197,49 @@ function hasStrictReadOnlyTrueOption(argNode) {
   return readOnlyVal === true
 }
 
+function isStrictAgyUsageExecFileCall(node) {
+  if (node.arguments.length < 3) return false
+  const argsNode = unwrapExpr(node.arguments[1])
+  if (!argsNode || !ts.isArrayLiteralExpression(argsNode) || argsNode.elements.length !== 2) return false
+  if (stringLiteralValue(argsNode.elements[0]) !== 'usage' || stringLiteralValue(argsNode.elements[1]) !== '--json') {
+    return false
+  }
+  const optsNode = unwrapExpr(node.arguments[2])
+  if (!optsNode || !ts.isObjectLiteralExpression(optsNode)) return false
+  let shellFalse = false
+  for (const prop of optsNode.properties) {
+    if (ts.isSpreadAssignment(prop)) return false
+    if (!ts.isPropertyAssignment(prop)) continue
+    const key = ts.isIdentifier(prop.name) ? prop.name.text : stringLiteralValue(prop.name)
+    if (key === 'shell') {
+      shellFalse = unwrapExpr(prop.initializer)?.kind === ts.SyntaxKind.FalseKeyword
+    }
+  }
+  return shellFalse
+}
+
+function isAllowedAgyExecFileImport(node) {
+  const clause = node.importClause
+  if (!clause || clause.name || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) return false
+  const elems = clause.namedBindings.elements
+  return elems.length === 1 && elems[0].name.text === 'execFile' && !elems[0].propertyName
+}
+
 function inspectFile(file) {
   const rel = path.relative(ROOT, file)
   const isCore = file.startsWith(CORE_DIR + path.sep)
+  const isAllowedCliFile = file === ALLOWED_AGY_CLI_FILE
   const raw = fs.readFileSync(file, 'utf8')
   const sf = ts.createSourceFile(file, raw, ts.ScriptTarget.Latest, true)
 
   function visit(node) {
     if (ts.isImportDeclaration(node) && node.moduleSpecifier) {
-      checkModuleSpecifier(file, rel, isCore, node.moduleSpecifier, 'import')
+      const mod = stringLiteralValue(node.moduleSpecifier)
+      if (isAllowedCliFile && mod === 'node:child_process' && isAllowedAgyExecFileImport(node)) {
+        // Explicitly allowlisted strictly for non-shell `execFile(agyBin, ['usage', '--json'], { shell: false })`
+      } else {
+        checkModuleSpecifier(file, rel, isCore, node.moduleSpecifier, 'import')
+      }
     }
     if (ts.isExportDeclaration(node) && node.moduleSpecifier) {
       checkModuleSpecifier(file, rel, isCore, node.moduleSpecifier, 'export')
@@ -228,7 +263,11 @@ function inspectFile(file) {
         if (expr.text === 'require') {
           checkModuleSpecifier(file, rel, isCore, node.arguments[0], 'require')
         } else if (FORBIDDEN_GLOBALS.has(expr.text)) {
-          failures.push(`${rel}: forbidden call ${expr.text}()`)
+          if (isAllowedCliFile && expr.text === 'execFile' && isStrictAgyUsageExecFileCall(node)) {
+            // Explicitly allowlisted non-shell `agy usage --json` read-only CLI invocation
+          } else {
+            failures.push(`${rel}: forbidden call ${expr.text}()`)
+          }
         } else if (FORBIDDEN_FS_METHODS.has(expr.text)) {
           failures.push(`${rel}: forbidden filesystem write call ${expr.text}()`)
         }
