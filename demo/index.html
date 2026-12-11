@@ -295,6 +295,74 @@
       font-weight: 600;
       color: var(--ag-accent);
     }
+    .tab-bar {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: 100%;
+      margin-bottom: 10px;
+      border: 1px solid var(--ag-border);
+      border-radius: 6px;
+      overflow: hidden;
+      background: rgba(128, 128, 128, 0.06);
+    }
+    .tab-btn {
+      height: 28px;
+      padding: 0 8px;
+      border: none;
+      border-right: 1px solid var(--ag-border);
+      border-radius: 0;
+      background: transparent;
+      color: var(--ag-dim);
+      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .tab-btn:last-child { border-right: none; }
+    .tab-btn.is-active {
+      background: rgba(225, 172, 110, 0.2);
+      color: var(--ag-accent);
+      font-weight: 600;
+    }
+    .tab-badge {
+      padding: 0 5px;
+      border-radius: 999px;
+      border: 1px solid var(--ag-border);
+      font-size: 10px;
+    }
+    .thinking-progress-card {
+      border: 1px solid var(--ag-border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      background: rgba(128, 128, 128, 0.05);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 11px;
+      margin-bottom: 8px;
+    }
+    .thinking-progress-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .thinking-phase { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+    .thinking-phase.is-thinking { color: var(--ag-accent); }
+    .thinking-segments { display: flex; height: 6px; border-radius: 4px; overflow: hidden; gap: 2px; background: rgba(128, 128, 128, 0.16); }
+    .thinking-seg { height: 100%; min-width: 6px; border: none; padding: 0; border-radius: 2px; background: rgba(225, 172, 110, 0.55); cursor: pointer; }
+    .thinking-seg.is-latest { background: var(--ag-accent); }
+    .thinking-seg.is-subagent { background: rgba(98, 199, 186, 0.65); }
+    .thinking-metrics { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; font-size: 10.5px; color: var(--ag-dim); }
+    .thinking-stream { display: flex; flex-direction: column; gap: 8px; max-height: 520px; overflow-y: auto; }
+    .thinking-card { border: 1px solid var(--ag-border); border-radius: 8px; overflow: hidden; background: rgba(128, 128, 128, 0.04); }
+    .thinking-card-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 8px; background: rgba(128, 128, 128, 0.06); border-bottom: 1px solid var(--ag-border); font-size: 10.5px; flex-wrap: wrap; }
+    .thinking-body { padding: 8px 10px; white-space: pre-wrap; word-break: break-word; line-height: 1.5; font-size: 11.5px; }
+    .thinking-actions { padding: 5px 10px; border-top: 1px dashed var(--ag-border); font-size: 10px; color: var(--ag-dim); display: flex; gap: 4px; flex-wrap: wrap; }
+    .thinking-tool-chip { padding: 1px 5px; border-radius: 3px; border: 1px solid var(--ag-border); color: inherit; }
+    .thinking-empty { padding: 14px; text-align: center; color: var(--ag-dim); border: 1px dashed var(--ag-border); border-radius: 8px; }
     pre {
       margin: 0;
       padding: 12px;
@@ -344,28 +412,38 @@
     </div>
     <div class="grid">
       <div class="card">
-        <div id="demo-detail-group" class="detail-bar" role="group" aria-label="Detail level">
-          <button class="btn-detail" data-detail="compact" type="button">Compact</button>
-          <button class="btn-detail" data-detail="verbose" type="button">Verbose</button>
-          <button class="btn-detail" data-detail="debug" type="button">Debug</button>
+        <div id="demo-tab-bar" class="tab-bar" role="tablist" aria-label="View mode">
+          <button class="tab-btn is-active" data-tab="map" role="tab" aria-selected="true" type="button">Map</button>
+          <button class="tab-btn" data-tab="thinking" role="tab" aria-selected="false" type="button">Thinking</button>
         </div>
-        <div id="demo-debug-banner" class="debug-banner" style="display:none"></div>
-        <div id="demo-map" class="map-stage"></div>
-        <pre id="demo-braille" class="braille-stage" style="display:none"></pre>
-        <div class="replay-row">
-          <input id="demo-replay" type="range" min="0" max="0" value="0" />
-          <span id="demo-replay-label">● Live</span>
+        <div id="demo-map-pane">
+          <div id="demo-detail-group" class="detail-bar" role="group" aria-label="Detail level">
+            <button class="btn-detail" data-detail="compact" type="button">Compact</button>
+            <button class="btn-detail" data-detail="verbose" type="button">Verbose</button>
+            <button class="btn-detail" data-detail="debug" type="button">Debug</button>
+          </div>
+          <div id="demo-debug-banner" class="debug-banner" style="display:none"></div>
+          <div id="demo-map" class="map-stage"></div>
+          <pre id="demo-braille" class="braille-stage" style="display:none"></pre>
+          <div class="replay-row">
+            <input id="demo-replay" type="range" min="0" max="0" value="0" />
+            <span id="demo-replay-label">● Live</span>
+          </div>
+          <div class="now-bar">
+            <span id="demo-now-what"></span>
+            <span id="demo-now-meter" class="now-meter"></span>
+          </div>
+          <div id="demo-quota" style="display:none"></div>
+          <div id="demo-breakdown"></div>
+          <div id="demo-telemetry" class="telemetry-box" style="display:none"></div>
+          <div id="demo-turns" class="turns-box" style="display:none"></div>
+          <div id="demo-inspector" class="ins-box" style="display:none"></div>
+          <div id="demo-feed" class="feed"></div>
         </div>
-        <div class="now-bar">
-          <span id="demo-now-what"></span>
-          <span id="demo-now-meter" class="now-meter"></span>
+        <div id="demo-thinking-pane" style="display:none">
+          <div id="demo-thinking-progress"></div>
+          <div id="demo-thinking-stream" class="thinking-stream"></div>
         </div>
-        <div id="demo-quota" style="display:none"></div>
-        <div id="demo-breakdown"></div>
-        <div id="demo-telemetry" class="telemetry-box" style="display:none"></div>
-        <div id="demo-turns" class="turns-box" style="display:none"></div>
-        <div id="demo-inspector" class="ins-box" style="display:none"></div>
-        <div id="demo-feed" class="feed"></div>
       </div>
       <div class="privacy-grid">
         <div class="card privacy-box">

@@ -59,6 +59,30 @@ export type Strings = {
   quotaSynced: string
   quotaWindow5h: string
   quotaWindowWeekly: string
+  tabMap: string
+  tabThinking: string
+  thinkingEmpty: string
+  thinkingActive: string
+  thinkingToolsRunning: string
+  thinkingDone: string
+  thinkingIdle: string
+  thinkingAll: string
+  thinkingCurrentTurn: string
+  thinkingFollow: string
+  thinkingExpandAll: string
+  thinkingCollapseAll: string
+  thinkingSearchPlaceholder: string
+  thinkingCopy: string
+  thinkingCopied: string
+  thinkingChars: string
+  thinkingWords: string
+  thinkingThoughts: string
+  thinkingSteps: string
+  thinkingSourceFull: string
+  thinkingSourceCompact: string
+  thinkingTruncated: string
+  thinkingFinalAnswer: string
+  thinkingSubagent: string
 }
 
 const en: Strings = {
@@ -131,6 +155,30 @@ const en: Strings = {
   quotaSynced: 'synced',
   quotaWindow5h: '5h limit',
   quotaWindowWeekly: 'Weekly limit',
+  tabMap: 'Map',
+  tabThinking: 'Thinking',
+  thinkingEmpty: 'No thinking output recorded in this session yet.',
+  thinkingActive: 'Thinking…',
+  thinkingToolsRunning: 'Running tools → next thought',
+  thinkingDone: 'Completed',
+  thinkingIdle: 'Idle',
+  thinkingAll: 'All',
+  thinkingCurrentTurn: 'Current turn',
+  thinkingFollow: 'Follow',
+  thinkingExpandAll: 'Expand all',
+  thinkingCollapseAll: 'Collapse all',
+  thinkingSearchPlaceholder: 'Filter thinking…',
+  thinkingCopy: 'Copy',
+  thinkingCopied: 'Copied',
+  thinkingChars: 'ch',
+  thinkingWords: 'words',
+  thinkingThoughts: 'thoughts',
+  thinkingSteps: 'steps',
+  thinkingSourceFull: 'full log',
+  thinkingSourceCompact: 'compact log',
+  thinkingTruncated: 'truncated',
+  thinkingFinalAnswer: 'final answer',
+  thinkingSubagent: 'subagent',
 }
 
 const ru: Strings = {
@@ -203,6 +251,30 @@ const ru: Strings = {
   quotaSynced: 'синхр.',
   quotaWindow5h: 'лимит 5ч',
   quotaWindowWeekly: 'недельный лимит',
+  tabMap: 'Карта',
+  tabThinking: 'Thinking',
+  thinkingEmpty: 'В этой сессии пока нет вывода thinking.',
+  thinkingActive: 'Думает…',
+  thinkingToolsRunning: 'Выполняет инструменты → следующий шаг',
+  thinkingDone: 'Готово',
+  thinkingIdle: 'Ожидание',
+  thinkingAll: 'Все',
+  thinkingCurrentTurn: 'Текущий ход',
+  thinkingFollow: 'Следить',
+  thinkingExpandAll: 'Развернуть',
+  thinkingCollapseAll: 'Свернуть',
+  thinkingSearchPlaceholder: 'Поиск по thinking…',
+  thinkingCopy: 'Копировать',
+  thinkingCopied: 'Скопировано',
+  thinkingChars: 'симв.',
+  thinkingWords: 'слов',
+  thinkingThoughts: 'мыслей',
+  thinkingSteps: 'шагов',
+  thinkingSourceFull: 'полный лог',
+  thinkingSourceCompact: 'компактный лог',
+  thinkingTruncated: 'обрезано',
+  thinkingFinalAnswer: 'итоговый ответ',
+  thinkingSubagent: 'субагент',
 }
 
 const es: Strings = {
@@ -275,6 +347,30 @@ const es: Strings = {
   quotaSynced: 'sinc.',
   quotaWindow5h: 'límite 5h',
   quotaWindowWeekly: 'límite semanal',
+  tabMap: 'Mapa',
+  tabThinking: 'Thinking',
+  thinkingEmpty: 'Aún no hay salida de thinking en esta sesión.',
+  thinkingActive: 'Pensando…',
+  thinkingToolsRunning: 'Ejecutando herramientas → siguiente paso',
+  thinkingDone: 'Completado',
+  thinkingIdle: 'Inactivo',
+  thinkingAll: 'Todo',
+  thinkingCurrentTurn: 'Turno actual',
+  thinkingFollow: 'Seguir',
+  thinkingExpandAll: 'Expandir todo',
+  thinkingCollapseAll: 'Contraer todo',
+  thinkingSearchPlaceholder: 'Filtrar thinking…',
+  thinkingCopy: 'Copiar',
+  thinkingCopied: 'Copiado',
+  thinkingChars: 'car.',
+  thinkingWords: 'palabras',
+  thinkingThoughts: 'pensamientos',
+  thinkingSteps: 'pasos',
+  thinkingSourceFull: 'log completo',
+  thinkingSourceCompact: 'log compacto',
+  thinkingTruncated: 'truncado',
+  thinkingFinalAnswer: 'respuesta final',
+  thinkingSubagent: 'subagente',
 }
 
 const fr: Strings = {
@@ -347,6 +443,30 @@ const fr: Strings = {
   quotaSynced: 'synchro',
   quotaWindow5h: 'limite 5h',
   quotaWindowWeekly: 'limite hebdo',
+  tabMap: 'Carte',
+  tabThinking: 'Thinking',
+  thinkingEmpty: 'Aucune sortie thinking enregistrée dans cette session.',
+  thinkingActive: 'Réflexion…',
+  thinkingToolsRunning: 'Exécution d’outils → étape suivante',
+  thinkingDone: 'Terminé',
+  thinkingIdle: 'Inactif',
+  thinkingAll: 'Tout',
+  thinkingCurrentTurn: 'Tour actuel',
+  thinkingFollow: 'Suivre',
+  thinkingExpandAll: 'Tout déplier',
+  thinkingCollapseAll: 'Tout replier',
+  thinkingSearchPlaceholder: 'Filtrer le thinking…',
+  thinkingCopy: 'Copier',
+  thinkingCopied: 'Copié',
+  thinkingChars: 'car.',
+  thinkingWords: 'mots',
+  thinkingThoughts: 'pensées',
+  thinkingSteps: 'étapes',
+  thinkingSourceFull: 'journal complet',
+  thinkingSourceCompact: 'journal compact',
+  thinkingTruncated: 'tronqué',
+  thinkingFinalAnswer: 'réponse finale',
+  thinkingSubagent: 'sous-agent',
 }
 
 const de: Strings = {
@@ -419,6 +539,30 @@ const de: Strings = {
   quotaSynced: 'Stand',
   quotaWindow5h: '5h-Limit',
   quotaWindowWeekly: 'Wochenlimit',
+  tabMap: 'Karte',
+  tabThinking: 'Thinking',
+  thinkingEmpty: 'In dieser Sitzung wurde noch kein Thinking aufgezeichnet.',
+  thinkingActive: 'Denkt nach…',
+  thinkingToolsRunning: 'Tools laufen → nächster Schritt',
+  thinkingDone: 'Abgeschlossen',
+  thinkingIdle: 'Leerlauf',
+  thinkingAll: 'Alle',
+  thinkingCurrentTurn: 'Aktueller Zug',
+  thinkingFollow: 'Folgen',
+  thinkingExpandAll: 'Alle öffnen',
+  thinkingCollapseAll: 'Alle schließen',
+  thinkingSearchPlaceholder: 'Thinking filtern…',
+  thinkingCopy: 'Kopieren',
+  thinkingCopied: 'Kopiert',
+  thinkingChars: 'Zeichen',
+  thinkingWords: 'Wörter',
+  thinkingThoughts: 'Gedanken',
+  thinkingSteps: 'Schritte',
+  thinkingSourceFull: 'Voll-Log',
+  thinkingSourceCompact: 'Kompakt-Log',
+  thinkingTruncated: 'gekürzt',
+  thinkingFinalAnswer: 'Antwort',
+  thinkingSubagent: 'Subagent',
 }
 
 const it: Strings = {
@@ -491,6 +635,30 @@ const it: Strings = {
   quotaSynced: 'sinc.',
   quotaWindow5h: 'limite 5h',
   quotaWindowWeekly: 'limite settimanale',
+  tabMap: 'Mappa',
+  tabThinking: 'Thinking',
+  thinkingEmpty: 'Nessun output thinking registrato in questa sessione.',
+  thinkingActive: 'Ragionamento…',
+  thinkingToolsRunning: 'Strumenti in corso → prossimo passo',
+  thinkingDone: 'Completato',
+  thinkingIdle: 'Inattivo',
+  thinkingAll: 'Tutti',
+  thinkingCurrentTurn: 'Turno attuale',
+  thinkingFollow: 'Segui',
+  thinkingExpandAll: 'Espandi tutto',
+  thinkingCollapseAll: 'Comprimi tutto',
+  thinkingSearchPlaceholder: 'Filtra thinking…',
+  thinkingCopy: 'Copia',
+  thinkingCopied: 'Copiato',
+  thinkingChars: 'car.',
+  thinkingWords: 'parole',
+  thinkingThoughts: 'pensieri',
+  thinkingSteps: 'passi',
+  thinkingSourceFull: 'log completo',
+  thinkingSourceCompact: 'log compatto',
+  thinkingTruncated: 'troncato',
+  thinkingFinalAnswer: 'risposta finale',
+  thinkingSubagent: 'subagente',
 }
 
 const pt: Strings = {
@@ -563,6 +731,30 @@ const pt: Strings = {
   quotaSynced: 'sinc.',
   quotaWindow5h: 'limite 5h',
   quotaWindowWeekly: 'limite semanal',
+  tabMap: 'Mapa',
+  tabThinking: 'Thinking',
+  thinkingEmpty: 'Ainda não há saída de thinking nesta sessão.',
+  thinkingActive: 'A pensar…',
+  thinkingToolsRunning: 'A executar ferramentas → próximo passo',
+  thinkingDone: 'Concluído',
+  thinkingIdle: 'Inativo',
+  thinkingAll: 'Tudo',
+  thinkingCurrentTurn: 'Turno atual',
+  thinkingFollow: 'Seguir',
+  thinkingExpandAll: 'Expandir tudo',
+  thinkingCollapseAll: 'Recolher tudo',
+  thinkingSearchPlaceholder: 'Filtrar thinking…',
+  thinkingCopy: 'Copiar',
+  thinkingCopied: 'Copiado',
+  thinkingChars: 'car.',
+  thinkingWords: 'palavras',
+  thinkingThoughts: 'pensamentos',
+  thinkingSteps: 'passos',
+  thinkingSourceFull: 'registo completo',
+  thinkingSourceCompact: 'registo compacto',
+  thinkingTruncated: 'truncado',
+  thinkingFinalAnswer: 'resposta final',
+  thinkingSubagent: 'subagente',
 }
 
 export const LANGUAGES = ['en', 'ru', 'es', 'fr', 'de', 'it', 'pt'] as const

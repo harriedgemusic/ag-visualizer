@@ -4,7 +4,7 @@
 
 ## What `ag-visualizer` reads
 
-1. **Transcript logs (read-only)**: `~/.gemini/antigravity/brain/<conversation-id>/.system_generated/logs/transcript.jsonl` (and `~/.gemini/antigravity-ide/...`). Read incrementally in bounded 64 KB chunks using `fs.promises.open(..., 'r')`.
+1. **Transcript logs (read-only)**: `~/.gemini/antigravity/brain/<conversation-id>/.system_generated/logs/transcript.jsonl` (and `~/.gemini/antigravity-ide/...`). Read incrementally in bounded 64 KB chunks using `fs.promises.open(..., 'r')`. When you explicitly open the **`Thinking`** tab, `ThinkingTailer` lazily reads the sibling `transcript_full.jsonl` (read-only, bounded 64 KB chunks, up to 8 MB tail / 80 thoughts) strictly for display inside that tab and clears it from memory as soon as you switch back to **`Map`**; raw thinking text never enters `Board`, SVG, Braille, or Markdown exports.
 2. **Session list metadata (read-only)**: `~/.gemini/antigravity/conversation_summaries.db` opened with Node's `node:sqlite` `{ readOnly: true, timeout: 250 }` and `PRAGMA query_only = ON` solely to display sanitized conversation titles (capped at 80 chars), workspace URIs (for auto-selecting the workspace conversation), and parent-child subagent links.
 3. **Antigravity IDE & CLI quota state (read-only)**:
    - Runs the official local `agy` binary from fixed trusted user/system paths (e.g. `~/.gemini/bin/agy`) with fixed literal arguments `['usage', '--json']` and `{ shell: false }` (throttled and non-blocking) to read current model group names, available model display names, `5h` and `weekly` remaining fractions, and reset timestamps.

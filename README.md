@@ -11,7 +11,13 @@ A calm, passive, privacy-first live visual map of **Antigravity IDE** agent acti
 
 ---
 
-## Features (v0.5.0)
+## Features (v0.6.0)
+
+- **Dedicated `Thinking` Tab (Full Reasoning Output & Live Progress)**:
+  - Top-level **`Map` | `Thinking`** tab switcher (independent per Sidebar / Editor panel, with step counter & live pulsing indicator).
+  - Lazily tails `transcript_full.jsonl` read-only (with automatic fallback to `transcript.jsonl`, including child subagent transcripts) only while the **Thinking** tab is open, immediately releasing memory when switching back to **Map**.
+  - **Live Thinking Progress Card**: shows current phase (`Thinking…`, `Running tools → next thought`, `Completed`, `Idle`), live elapsed timer, calm animated progress bar (respecting `motion: "reduced"`), clickable segmented timeline bar across reasoning steps, turn/step/character/word/output-token/duration totals, and source badge (`full log` / `compact log`).
+  - **Full Multi-Line Stream**: displays complete untruncated `thinking` blocks with turn/step badges, model & subagent tags, triggered tool trails, `All` / `Current turn` scope filter, live search, `Expand / Collapse all`, `Follow` auto-scroll, time-travel replay slicing, and one-click copy per thought — while keeping `Board` and Markdown/SVG exports completely clean.
 
 - **Live Antigravity Model Quota Pools (5h & Weekly), Current Models & 24h / 7d Token Usage**:
   - **Collapsible IDE Quota & Tokens Card** directly above the breakdown bar showing three complementary levels of remaining capacity:
@@ -62,11 +68,11 @@ Search for **`Antigravity Work Map`** (`ag-visualizer.ag-visualizer`) directly i
 
 ### Manual Installation from VSIX
 
-1. Download **`ag-visualizer-0.5.0.vsix`** from [GitHub Releases](https://github.com/harriedgemusic/ag-visualizer/releases/latest).
-2. In **Antigravity IDE**, open the **Extensions** panel (`Cmd+Shift+X` / `Ctrl+Shift+X`), click the **`⋯`** menu at the top-right, choose **Install from VSIX...**, and select `ag-visualizer-0.5.0.vsix`.
+1. Download **`ag-visualizer-0.6.0.vsix`** from [GitHub Releases](https://github.com/harriedgemusic/ag-visualizer/releases/latest).
+2. In **Antigravity IDE**, open the **Extensions** panel (`Cmd+Shift+X` / `Ctrl+Shift+X`), click the **`⋯`** menu at the top-right, choose **Install from VSIX...**, and select `ag-visualizer-0.6.0.vsix`.
    - Or install via CLI:
      ```bash
-     "/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide" --install-extension ag-visualizer-0.5.0.vsix --force
+     "/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide" --install-extension ag-visualizer-0.6.0.vsix --force
      ```
 3. Reload Antigravity IDE (`Developer: Reload Window`), then click the **Work Map** icon in the Activity Bar or run **Antigravity Work Map: Open Beside Chat** from the Command Palette.
 
@@ -78,7 +84,7 @@ cd ag-visualizer
 npm install
 npm run check
 npm run package
-"/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide" --install-extension ag-visualizer-0.5.0.vsix --force
+"/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide" --install-extension ag-visualizer-0.6.0.vsix --force
 ```
 
 ## Standalone Browser Demo

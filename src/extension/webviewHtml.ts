@@ -783,6 +783,406 @@ export function getWebviewHtml(
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .tab-bar {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: 100%;
+      border: 1px solid var(--ag-border);
+      border-radius: 6px;
+      overflow: hidden;
+      background: rgba(128, 128, 128, 0.06);
+    }
+    .tab-btn {
+      height: 28px;
+      min-width: 0;
+      padding: 0 8px;
+      border: none;
+      border-right: 1px solid var(--ag-border);
+      background: transparent;
+      color: var(--ag-dim);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    .tab-btn:last-child {
+      border-right: none;
+    }
+    .tab-btn:hover {
+      background: var(--ag-hover);
+      color: var(--ag-fg);
+    }
+    .tab-btn.is-active {
+      background: rgba(225, 172, 110, 0.18);
+      color: var(--ag-accent);
+      font-weight: 600;
+    }
+    .tab-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 5px;
+      border-radius: 999px;
+      border: 1px solid var(--ag-border);
+      font-size: 10px;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: var(--ag-dim);
+    }
+    .tab-btn.is-active .tab-badge {
+      border-color: rgba(225, 172, 110, 0.45);
+      color: var(--ag-accent);
+    }
+    .tab-pulse {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ag-accent);
+      flex-shrink: 0;
+      animation: ag-pulse 1.4s ease-in-out infinite;
+    }
+    .is-reduced-motion .tab-pulse,
+    .is-reduced-motion .thinking-dot.is-live,
+    .is-reduced-motion .thinking-bar-indeterminate::after {
+      animation: none;
+    }
+    @keyframes ag-pulse {
+      0%, 100% { opacity: 0.35; transform: scale(0.85); }
+      50% { opacity: 1; transform: scale(1.1); }
+    }
+    @keyframes ag-shimmer {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(300%); }
+    }
+    .pane {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .pane.is-hidden {
+      display: none;
+    }
+    .thinking-pane {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+    .thinking-progress-card {
+      border: 1px solid var(--ag-border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      background: rgba(128, 128, 128, 0.05);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 11px;
+    }
+    .thinking-progress-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .thinking-phase {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      color: var(--ag-fg);
+      font-variant-numeric: tabular-nums;
+    }
+    .thinking-phase.is-thinking {
+      color: var(--ag-accent);
+    }
+    .thinking-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ag-dim);
+      flex-shrink: 0;
+    }
+    .thinking-dot.is-live {
+      background: var(--ag-accent);
+      animation: ag-pulse 1.3s ease-in-out infinite;
+    }
+    .thinking-dot.is-done {
+      background: #62c7ba;
+    }
+    .thinking-badges {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .thinking-pill {
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--ag-border);
+      color: var(--ag-dim);
+      font-size: 10px;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .thinking-pill.is-accent {
+      border-color: rgba(225, 172, 110, 0.45);
+      color: var(--ag-accent);
+    }
+    .thinking-bar-indeterminate {
+      position: relative;
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(128, 128, 128, 0.2);
+      overflow: hidden;
+    }
+    .thinking-bar-indeterminate::after {
+      content: '';
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 35%;
+      border-radius: 999px;
+      background: var(--ag-accent);
+      animation: ag-shimmer 1.5s ease-in-out infinite;
+    }
+    .is-reduced-motion .thinking-bar-indeterminate::after {
+      width: 100%;
+      opacity: 0.65;
+    }
+    .thinking-segments {
+      display: flex;
+      width: 100%;
+      height: 6px;
+      border-radius: 4px;
+      overflow: hidden;
+      background: rgba(128, 128, 128, 0.16);
+      gap: 2px;
+    }
+    .thinking-seg {
+      height: 100%;
+      min-width: 6px;
+      border: none;
+      padding: 0;
+      border-radius: 2px;
+      cursor: pointer;
+      background: rgba(225, 172, 110, 0.55);
+      transition: opacity 120ms ease, background 120ms ease;
+    }
+    .thinking-seg:hover,
+    .thinking-seg.is-latest {
+      background: var(--ag-accent);
+    }
+    .thinking-seg.is-subagent {
+      background: rgba(98, 199, 186, 0.65);
+    }
+    .thinking-seg.is-subagent:hover {
+      background: #62c7ba;
+    }
+    .thinking-metrics {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px 10px;
+      color: var(--ag-dim);
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .thinking-metrics strong {
+      color: var(--ag-fg);
+      font-weight: 600;
+    }
+    .thinking-tools-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      font-size: 10px;
+      color: var(--ag-dim);
+    }
+    .thinking-tool-chip {
+      padding: 1px 5px;
+      border-radius: 3px;
+      border: 1px solid var(--ag-border);
+      color: var(--ag-fg);
+      background: rgba(128, 128, 128, 0.08);
+    }
+    .thinking-controls {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .thinking-scope {
+      display: inline-flex;
+      border: 1px solid var(--ag-border);
+      border-radius: 5px;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .thinking-scope-btn {
+      height: 24px;
+      padding: 0 7px;
+      border: none;
+      border-right: 1px solid var(--ag-border);
+      background: transparent;
+      color: var(--ag-dim);
+      font-family: inherit;
+      font-size: 10.5px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .thinking-scope-btn:last-child {
+      border-right: none;
+    }
+    .thinking-scope-btn.is-active {
+      background: rgba(225, 172, 110, 0.18);
+      color: var(--ag-accent);
+      font-weight: 600;
+    }
+    .thinking-search {
+      flex: 1 1 90px;
+      min-width: 80px;
+      height: 24px;
+      padding: 0 7px;
+      border-radius: 5px;
+      border: 1px solid var(--ag-border);
+      background: var(--vscode-input-background, rgba(18, 21, 28, 0.7));
+      color: var(--vscode-input-foreground, var(--ag-fg));
+      font-family: inherit;
+      font-size: 11px;
+      outline: none;
+    }
+    .thinking-search:focus {
+      border-color: var(--ag-accent);
+    }
+    .thinking-stream {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+      padding-bottom: 12px;
+    }
+    .thinking-empty {
+      padding: 18px 10px;
+      text-align: center;
+      color: var(--ag-dim);
+      border: 1px dashed var(--ag-border);
+      border-radius: 8px;
+      font-size: 11px;
+    }
+    .thinking-card {
+      border: 1px solid var(--ag-border);
+      border-radius: 8px;
+      background: rgba(128, 128, 128, 0.04);
+      overflow: hidden;
+      transition: border-color 140ms ease;
+    }
+    .thinking-card.is-running {
+      border-color: var(--ag-accent);
+      background: rgba(225, 172, 110, 0.06);
+    }
+    .thinking-card.is-highlight {
+      border-color: var(--ag-accent);
+    }
+    .thinking-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 8px;
+      background: rgba(128, 128, 128, 0.06);
+      border-bottom: 1px solid var(--ag-border);
+      cursor: pointer;
+      user-select: none;
+      flex-wrap: wrap;
+    }
+    .thinking-card.is-collapsed .thinking-card-head {
+      border-bottom: none;
+    }
+    .thinking-card-left {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    .thinking-card-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      color: var(--ag-dim);
+      font-size: 10.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .thinking-step-tag {
+      font-weight: 600;
+      color: var(--ag-fg);
+      font-size: 11px;
+    }
+    .thinking-card.is-running .thinking-step-tag {
+      color: var(--ag-accent);
+    }
+    .thinking-copy-btn {
+      height: 20px;
+      padding: 0 5px;
+      border-radius: 4px;
+      border: 1px solid var(--ag-border);
+      background: transparent;
+      color: var(--ag-dim);
+      font-family: inherit;
+      font-size: 10px;
+      cursor: pointer;
+    }
+    .thinking-copy-btn:hover {
+      background: var(--ag-hover);
+      color: var(--ag-fg);
+    }
+    .thinking-body {
+      padding: 9px 10px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 1.55;
+      color: var(--ag-fg);
+      font-size: var(--ag-text-size);
+      user-select: text;
+    }
+    .thinking-card.is-collapsed .thinking-body,
+    .thinking-card.is-collapsed .thinking-actions {
+      display: none;
+    }
+    .thinking-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 10px;
+      border-top: 1px dashed var(--ag-border);
+      color: var(--ag-dim);
+      font-size: 10.5px;
+    }
+    .thinking-live-card {
+      border: 1px solid rgba(225, 172, 110, 0.55);
+      border-radius: 8px;
+      padding: 9px 10px;
+      background: rgba(225, 172, 110, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--ag-accent);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
   </style>
 </head>
 <body>

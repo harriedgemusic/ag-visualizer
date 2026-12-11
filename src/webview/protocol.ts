@@ -3,6 +3,7 @@ import type { StationInspection } from '../core/inspector'
 import type { Palette } from '../core/palette'
 import type { TokenStats, TurnSummary } from '../core/telemetry'
 import type {
+  ActiveTab,
   ContextBudget,
   DetailLevel,
   EntryDebugPreview,
@@ -10,6 +11,8 @@ import type {
   QuotaSnapshot,
   StationId,
   Status,
+  ThinkingMeta,
+  ThinkingSnapshot,
 } from '../core/types'
 
 export type FeedRowPayload = {
@@ -56,6 +59,10 @@ export type ReplayStatePayload = {
 
 export type WebviewStateMessage = {
   type: 'state'
+  activeTab: ActiveTab
+  motion: 'full' | 'reduced'
+  thinkingMeta: ThinkingMeta
+  thinking?: ThinkingSnapshot
   svg: string
   brailleMap: string
   markdownReport: string
@@ -120,11 +127,37 @@ export type WebviewStateMessage = {
     quotaSynced: string
     quotaWindow5h: string
     quotaWindowWeekly: string
+    tabMap: string
+    tabThinking: string
+    thinkingEmpty: string
+    thinkingActive: string
+    thinkingToolsRunning: string
+    thinkingDone: string
+    thinkingIdle: string
+    thinkingAll: string
+    thinkingCurrentTurn: string
+    thinkingFollow: string
+    thinkingExpandAll: string
+    thinkingCollapseAll: string
+    thinkingSearchPlaceholder: string
+    thinkingCopy: string
+    thinkingCopied: string
+    thinkingChars: string
+    thinkingWords: string
+    thinkingThoughts: string
+    thinkingSteps: string
+    thinkingSourceFull: string
+    thinkingSourceCompact: string
+    thinkingTruncated: string
+    thinkingFinalAnswer: string
+    thinkingSubagent: string
   }
 }
 
 export type WebviewCommandMessage =
   | { type: 'ready' }
+  | { type: 'setActiveTab'; tab: ActiveTab }
+  | { type: 'copyThinking'; entryId: string }
   | { type: 'setZoom'; zoom: number }
   | { type: 'setHidden'; hidden: boolean }
   | { type: 'toggleLayout' }

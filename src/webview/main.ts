@@ -1,4 +1,4 @@
-import type { DetailLevel, StationId } from '../core/types'
+import type { ActiveTab, DetailLevel, StationId, ThinkingEntry } from '../core/types'
 import type { FeedRowPayload, WebviewCommandMessage, WebviewStateMessage } from './protocol'
 
 declare function acquireVsCodeApi(): {
@@ -18,6 +18,15 @@ let turnsExpanded = false
 let quotaExpanded = true
 let breakdownMode: 'time' | 'tokens' = 'time'
 let copyFlashTimer: number | undefined
+let thinkingScope: 'all' | 'turn' = 'all'
+let thinkingQuery = ''
+let thinkingFollow = true
+let collapsedThinkingIds = new Set<string>()
+let thinkingAllCollapsed = false
+let lastThinkingRenderKey = ''
+let lastThinkingRevision = -1
+let copiedThinkingId: string | undefined
+let copyThinkingTimer: number | undefined
 
 const STATION_COLORS: Record<StationId, string> = {
   you: '#ebe6dc',
@@ -117,6 +126,10 @@ function applyThemeVars(s: WebviewStateMessage): void {
 
 function ensureShell(): {
   select: HTMLSelectElement
+  tabBar: HTMLElement
+  mapControls: HTMLElement
+  mapPane: HTMLElement
+  thinkingPane: HTMLElement
   detailGroup: HTMLElement
   debugBanner: HTMLElement
   btnZoomOut: HTMLButtonElement
@@ -141,13 +154,20 @@ function ensureShell(): {
   turnsWrap: HTMLElement
   inspectorWrap: HTMLElement
   feed: HTMLElement
+  thinkingProgress: HTMLElement
+  thinkingScopeAll: HTMLButtonElement
+  thinkingScopeTurn: HTMLButtonElement
+  thinkingSearch: HTMLInputElement
+  thinkingExpandToggle: HTMLButtonElement
+  thinkingFollowBtn: HTMLButtonElement
+  thinkingStream: HTMLElement
 } {
   const root = app.querySelector('.shell-ready')
   if (!root) {
     app.innerHTML = `
       <div class="toolbar shell-ready">
         <select class="session-select" id="ag-session"></select>
-        <div class="controls">
+        <div class="controls" id="ag-map-controls">
           <button class="btn" id="ag-zoom-out" type="button">−</button>
           <button class="btn" id="ag-zoom-in" type="button">+</button>
           <button class="btn" id="ag-layout" type="button">⇅</button>
@@ -156,34 +176,54 @@ function ensureShell(): {
           <button class="btn" id="ag-hide" type="button">▾</button>
         </div>
       </div>
-      <div class="detail-bar" id="ag-detail-group" role="group" aria-label="Detail level">
-        <button class="btn-detail" data-detail="compact" type="button">Compact</button>
-        <button class="btn-detail" data-detail="verbose" type="button">Verbose</button>
-        <button class="btn-detail" data-detail="debug" type="button">Debug</button>
+      <div class="tab-bar" id="ag-tab-bar" role="tablist" aria-label="View mode">
+        <button class="tab-btn is-active" data-tab="map" role="tab" aria-selected="true" type="button">Map</button>
+        <button class="tab-btn" data-tab="thinking" role="tab" aria-selected="false" type="button">Thinking</button>
       </div>
-      <div class="debug-banner" id="ag-debug-banner" style="display:none"></div>
-      <div class="map-wrap" id="ag-map-wrap">
-        <div class="map-stage" id="ag-map-stage"></div>
-        <pre class="braille-stage" id="ag-braille-stage" style="display:none"></pre>
+      <div class="pane" id="ag-map-pane">
+        <div class="detail-bar" id="ag-detail-group" role="group" aria-label="Detail level">
+          <button class="btn-detail" data-detail="compact" type="button">Compact</button>
+          <button class="btn-detail" data-detail="verbose" type="button">Verbose</button>
+          <button class="btn-detail" data-detail="debug" type="button">Debug</button>
+        </div>
+        <div class="debug-banner" id="ag-debug-banner" style="display:none"></div>
+        <div class="map-wrap" id="ag-map-wrap">
+          <div class="map-stage" id="ag-map-stage"></div>
+          <pre class="braille-stage" id="ag-braille-stage" style="display:none"></pre>
+        </div>
+        <div class="replay-bar" id="ag-replay-bar" style="display:none">
+          <button class="btn" id="ag-prev-turn" type="button" title="Previous turn">⏮</button>
+          <input class="replay-slider" id="ag-replay-slider" type="range" min="0" max="0" value="0" />
+          <button class="btn" id="ag-next-turn" type="button" title="Next turn">⏭</button>
+          <button class="btn replay-live" id="ag-replay-live" type="button">Live</button>
+        </div>
+        <div class="now-bar">
+          <div class="now-what" id="ag-now-what"></div>
+          <div class="now-meter" id="ag-now-meter"></div>
+        </div>
+        <div id="ag-quota-wrap" style="display:none"></div>
+        <div class="breakdown-wrap" id="ag-breakdown-wrap" style="display:none"></div>
+        <div id="ag-telemetry-wrap" style="display:none"></div>
+        <div id="ag-turns-wrap" style="display:none"></div>
+        <div id="ag-inspector-wrap" style="display:none"></div>
+        <div class="feed" id="ag-feed"></div>
       </div>
-      <div class="replay-bar" id="ag-replay-bar" style="display:none">
-        <button class="btn" id="ag-prev-turn" type="button" title="Previous turn">⏮</button>
-        <input class="replay-slider" id="ag-replay-slider" type="range" min="0" max="0" value="0" />
-        <button class="btn" id="ag-next-turn" type="button" title="Next turn">⏭</button>
-        <button class="btn replay-live" id="ag-replay-live" type="button">Live</button>
+      <div class="pane thinking-pane is-hidden" id="ag-thinking-pane">
+        <div id="ag-thinking-progress"></div>
+        <div class="thinking-controls">
+          <div class="thinking-scope" role="group">
+            <button class="thinking-scope-btn is-active" id="ag-thinking-scope-all" type="button">All</button>
+            <button class="thinking-scope-btn" id="ag-thinking-scope-turn" type="button">Current turn</button>
+          </div>
+          <input class="thinking-search" id="ag-thinking-search" type="search" placeholder="Filter thinking…" />
+          <button class="btn" id="ag-thinking-expand-toggle" type="button">▾</button>
+          <button class="btn is-active" id="ag-thinking-follow" type="button">↓ Follow</button>
+        </div>
+        <div class="thinking-stream" id="ag-thinking-stream"></div>
       </div>
-      <div class="now-bar">
-        <div class="now-what" id="ag-now-what"></div>
-        <div class="now-meter" id="ag-now-meter"></div>
-      </div>
-      <div id="ag-quota-wrap" style="display:none"></div>
-      <div class="breakdown-wrap" id="ag-breakdown-wrap" style="display:none"></div>
-      <div id="ag-telemetry-wrap" style="display:none"></div>
-      <div id="ag-turns-wrap" style="display:none"></div>
-      <div id="ag-inspector-wrap" style="display:none"></div>
-      <div class="feed" id="ag-feed"></div>
     `
     const select = document.getElementById('ag-session') as HTMLSelectElement
+    const tabBar = document.getElementById('ag-tab-bar') as HTMLElement
     const detailGroup = document.getElementById('ag-detail-group') as HTMLElement
     const debugBanner = document.getElementById('ag-debug-banner') as HTMLElement
     const btnZoomOut = document.getElementById('ag-zoom-out') as HTMLButtonElement
@@ -202,9 +242,114 @@ function ensureShell(): {
     const turnsWrap = document.getElementById('ag-turns-wrap') as HTMLElement
     const inspectorWrap = document.getElementById('ag-inspector-wrap') as HTMLElement
     const feedEl = document.getElementById('ag-feed') as HTMLElement
+    const thinkingProgress = document.getElementById('ag-thinking-progress') as HTMLElement
+    const thinkingScopeAll = document.getElementById('ag-thinking-scope-all') as HTMLButtonElement
+    const thinkingScopeTurn = document.getElementById('ag-thinking-scope-turn') as HTMLButtonElement
+    const thinkingSearch = document.getElementById('ag-thinking-search') as HTMLInputElement
+    const thinkingExpandToggle = document.getElementById('ag-thinking-expand-toggle') as HTMLButtonElement
+    const thinkingFollowBtn = document.getElementById('ag-thinking-follow') as HTMLButtonElement
+    const thinkingStream = document.getElementById('ag-thinking-stream') as HTMLElement
 
     select.addEventListener('change', () => {
       vscode.postMessage({ type: 'selectSession', sessionId: select.value })
+    })
+    tabBar.addEventListener('click', ev => {
+      const btn = (ev.target as Element | null)?.closest('.tab-btn') as HTMLButtonElement | null
+      const tab = btn?.dataset.tab as ActiveTab | undefined
+      if (tab !== 'map' && tab !== 'thinking') return
+      if (state && state.activeTab === tab) return
+      vscode.postMessage({ type: 'setActiveTab', tab })
+    })
+    thinkingScopeAll.addEventListener('click', () => {
+      thinkingScope = 'all'
+      lastThinkingRenderKey = ''
+      if (state) renderThinkingTab(ensureShell(), state, false)
+    })
+    thinkingScopeTurn.addEventListener('click', () => {
+      thinkingScope = 'turn'
+      lastThinkingRenderKey = ''
+      if (state) renderThinkingTab(ensureShell(), state, false)
+    })
+    thinkingSearch.addEventListener('input', () => {
+      thinkingQuery = thinkingSearch.value
+      lastThinkingRenderKey = ''
+      if (state) renderThinkingTab(ensureShell(), state, false)
+    })
+    thinkingExpandToggle.addEventListener('click', () => {
+      if (!state?.thinking) return
+      if (thinkingAllCollapsed) {
+        collapsedThinkingIds.clear()
+        thinkingAllCollapsed = false
+      } else {
+        collapsedThinkingIds = new Set(state.thinking.entries.map(e => e.id))
+        thinkingAllCollapsed = true
+      }
+      lastThinkingRenderKey = ''
+      renderThinkingTab(ensureShell(), state, false)
+    })
+    thinkingFollowBtn.addEventListener('click', () => {
+      thinkingFollow = !thinkingFollow
+      thinkingFollowBtn.classList.toggle('is-active', thinkingFollow)
+      if (thinkingFollow) {
+        scrollToLatestThinking(thinkingStream)
+      }
+    })
+    thinkingProgress.addEventListener('click', ev => {
+      if ((ev.target as Element | null)?.closest('#ag-thinking-live-reset')) {
+        vscode.postMessage({ type: 'setReplayIndex', index: undefined })
+        return
+      }
+      const seg = (ev.target as Element | null)?.closest('.thinking-seg') as HTMLElement | null
+      const id = seg?.dataset.thinkingId
+      if (!id) return
+      collapsedThinkingIds.delete(id)
+      thinkingAllCollapsed = false
+      thinkingFollow = false
+      thinkingFollowBtn.classList.remove('is-active')
+      lastThinkingRenderKey = ''
+      if (state) renderThinkingTab(ensureShell(), state, false)
+      const card = thinkingStream.querySelector<HTMLElement>(`.thinking-card[data-thinking-id="${CSS.escape(id)}"]`)
+      if (card) {
+        card.scrollIntoView({ behavior: state?.motion === 'reduced' ? 'auto' : 'smooth', block: 'start' })
+        card.classList.add('is-highlight')
+        window.setTimeout(() => card.classList.remove('is-highlight'), 900)
+      }
+    })
+    thinkingStream.addEventListener('click', ev => {
+      const copyBtn = (ev.target as Element | null)?.closest('.thinking-copy-btn') as HTMLButtonElement | null
+      if (copyBtn) {
+        ev.stopPropagation()
+        const id = copyBtn.dataset.thinkingId
+        if (!id || !state?.thinking) return
+        const entry = state.thinking.entries.find(e => e.id === id)
+        if (!entry) return
+        vscode.postMessage({ type: 'copyThinking', entryId: id })
+        void Promise.resolve(navigator.clipboard?.writeText(entry.text)).catch(() => {})
+        copiedThinkingId = id
+        copyBtn.textContent = `✓ ${state.strings.thinkingCopied}`
+        if (copyThinkingTimer !== undefined) window.clearTimeout(copyThinkingTimer)
+        copyThinkingTimer = window.setTimeout(() => {
+          copiedThinkingId = undefined
+          if (state) {
+            const btn = thinkingStream.querySelector<HTMLButtonElement>(`.thinking-copy-btn[data-thinking-id="${CSS.escape(id)}"]`)
+            if (btn) btn.textContent = `📋 ${state.strings.thinkingCopy}`
+          }
+        }, 1200)
+        return
+      }
+      const head = (ev.target as Element | null)?.closest('.thinking-card-head') as HTMLElement | null
+      if (!head) return
+      const card = head.closest('.thinking-card') as HTMLElement | null
+      const id = card?.dataset.thinkingId
+      if (!id) return
+      if (collapsedThinkingIds.has(id)) {
+        collapsedThinkingIds.delete(id)
+      } else {
+        collapsedThinkingIds.add(id)
+      }
+      card?.classList.toggle('is-collapsed', collapsedThinkingIds.has(id))
+      const chev = head.querySelector('.thinking-chev')
+      if (chev) chev.textContent = collapsedThinkingIds.has(id) ? '▸' : '▾'
     })
     detailGroup.addEventListener('click', ev => {
       const btn = (ev.target as Element | null)?.closest('.btn-detail') as HTMLButtonElement | null
@@ -342,6 +487,10 @@ function ensureShell(): {
   }
   return {
     select: document.getElementById('ag-session') as HTMLSelectElement,
+    tabBar: document.getElementById('ag-tab-bar') as HTMLElement,
+    mapControls: document.getElementById('ag-map-controls') as HTMLElement,
+    mapPane: document.getElementById('ag-map-pane') as HTMLElement,
+    thinkingPane: document.getElementById('ag-thinking-pane') as HTMLElement,
     detailGroup: document.getElementById('ag-detail-group') as HTMLElement,
     debugBanner: document.getElementById('ag-debug-banner') as HTMLElement,
     btnZoomOut: document.getElementById('ag-zoom-out') as HTMLButtonElement,
@@ -366,6 +515,224 @@ function ensureShell(): {
     turnsWrap: document.getElementById('ag-turns-wrap') as HTMLElement,
     inspectorWrap: document.getElementById('ag-inspector-wrap') as HTMLElement,
     feed: document.getElementById('ag-feed') as HTMLElement,
+    thinkingProgress: document.getElementById('ag-thinking-progress') as HTMLElement,
+    thinkingScopeAll: document.getElementById('ag-thinking-scope-all') as HTMLButtonElement,
+    thinkingScopeTurn: document.getElementById('ag-thinking-scope-turn') as HTMLButtonElement,
+    thinkingSearch: document.getElementById('ag-thinking-search') as HTMLInputElement,
+    thinkingExpandToggle: document.getElementById('ag-thinking-expand-toggle') as HTMLButtonElement,
+    thinkingFollowBtn: document.getElementById('ag-thinking-follow') as HTMLButtonElement,
+    thinkingStream: document.getElementById('ag-thinking-stream') as HTMLElement,
+  }
+}
+
+function scrollToLatestThinking(streamEl: HTMLElement): void {
+  const last = streamEl.lastElementChild
+  if (last) {
+    last.scrollIntoView({ behavior: state?.motion === 'reduced' ? 'auto' : 'smooth', block: 'end' })
+  }
+}
+
+function renderThinkingCard(e: ThinkingEntry, s: WebviewStateMessage): string {
+  const isCollapsed = collapsedThinkingIds.has(e.id)
+  const isRunning = e.status === 'run'
+  const turnLabel = e.turnNumber > 0 ? `T${e.turnNumber}` : 'Pre'
+  const stepLabel = e.stepIdx !== undefined ? ` · #${e.stepIdx}` : ''
+  const dot = isRunning ? '●' : e.status === 'err' ? '✕' : '·'
+  const clock = formatClockTime(e.at)
+  const durStr =
+    isRunning && s.replay.isLive && e.startedAt !== undefined
+      ? formatLiveDuration(e.startedAt, s.strings.msUnit, s.strings.secUnit)
+      : e.durationMs !== undefined && e.durationMs > 0
+        ? formatCompactMs(e.durationMs, s.strings.msUnit, s.strings.secUnit)
+        : ''
+  const tokStr = e.outputTokens !== undefined && e.outputTokens > 0 ? ` · out ${formatCompactTokens(e.outputTokens)}` : ''
+  const sizeStr = `${formatCompactTokens(e.charCount)} ${s.strings.thinkingChars}${tokStr}`
+  const subBadge =
+    e.from === 'agents'
+      ? `<span class="thinking-pill is-accent">${escapeHtml(s.strings.thinkingSubagent)}${e.agentName ? `: ${escapeHtml(e.agentName)}` : ''}</span>`
+      : ''
+  const modelBadge = e.shortModel ? `<span class="thinking-pill">${escapeHtml(e.shortModel)}</span>` : ''
+  const truncBadge = e.isTruncated ? `<span class="thinking-pill">${escapeHtml(s.strings.thinkingTruncated)}</span>` : ''
+  const copyLabel = copiedThinkingId === e.id ? `✓ ${s.strings.thinkingCopied}` : `📋 ${s.strings.thinkingCopy}`
+
+  let actionsHtml = ''
+  if (e.actions.length > 0) {
+    actionsHtml = `<div class="thinking-actions"><span>→</span>${e.actions
+      .map(a => `<span class="thinking-tool-chip">${escapeHtml(a)}</span>`)
+      .join('')}</div>`
+  } else if (e.isFinalAnswer) {
+    actionsHtml = `<div class="thinking-actions"><span>→ ${escapeHtml(s.strings.thinkingFinalAnswer)}</span></div>`
+  }
+
+  return `<article class="thinking-card${isRunning ? ' is-running' : ''}${isCollapsed ? ' is-collapsed' : ''}" data-thinking-id="${escapeHtml(e.id)}">
+    <div class="thinking-card-head">
+      <div class="thinking-card-left">
+        <span class="thinking-step-tag">${dot} ${escapeHtml(turnLabel + stepLabel)}</span>
+        ${subBadge}
+        ${modelBadge}
+        ${truncBadge}
+      </div>
+      <div class="thinking-card-right">
+        ${clock ? `<span>${escapeHtml(clock)}</span>` : ''}
+        ${durStr ? `<span${isRunning && e.startedAt !== undefined ? ` data-thinking-live-since="${e.startedAt}"` : ''}>${escapeHtml(durStr)}</span>` : ''}
+        <span>${escapeHtml(sizeStr)}</span>
+        <button type="button" class="thinking-copy-btn" data-thinking-id="${escapeHtml(e.id)}" title="${escapeHtml(s.strings.thinkingCopy)}">${escapeHtml(copyLabel)}</button>
+        <span class="thinking-chev">${isCollapsed ? '▸' : '▾'}</span>
+      </div>
+    </div>
+    <div class="thinking-body">${escapeHtml(e.text)}</div>
+    ${actionsHtml}
+  </article>`
+}
+
+function renderThinkingTab(ui: ReturnType<typeof ensureShell>, s: WebviewStateMessage, sessionChanged: boolean): void {
+  const snap = s.thinking
+  if (!snap) return
+  const p = snap.progress
+
+  const allEntries = snap.entries
+  const turnEntries = allEntries.filter(e => e.turnNumber === p.currentTurn)
+  const scoped = thinkingScope === 'turn' && p.currentTurn > 0 ? turnEntries : allEntries
+  const q = thinkingQuery.trim().toLowerCase()
+  const visible = q
+    ? scoped.filter(
+        e =>
+          e.text.toLowerCase().includes(q) ||
+          (e.agentName && e.agentName.toLowerCase().includes(q)) ||
+          (e.shortModel && e.shortModel.toLowerCase().includes(q)) ||
+          e.actions.some(a => a.toLowerCase().includes(q)),
+      )
+    : scoped
+
+  ui.thinkingScopeAll.textContent = `${s.strings.thinkingAll} (${allEntries.length})`
+  ui.thinkingScopeTurn.textContent = `${s.strings.thinkingCurrentTurn} (${turnEntries.length})`
+  ui.thinkingScopeAll.classList.toggle('is-active', thinkingScope === 'all')
+  ui.thinkingScopeTurn.classList.toggle('is-active', thinkingScope === 'turn')
+  ui.thinkingSearch.placeholder = s.strings.thinkingSearchPlaceholder
+  if (ui.thinkingSearch.value !== thinkingQuery) ui.thinkingSearch.value = thinkingQuery
+  ui.thinkingExpandToggle.textContent = thinkingAllCollapsed ? '▸' : '▾'
+  ui.thinkingExpandToggle.title = thinkingAllCollapsed ? s.strings.thinkingExpandAll : s.strings.thinkingCollapseAll
+  ui.thinkingFollowBtn.textContent = `↓ ${s.strings.thinkingFollow}`
+  ui.thinkingFollowBtn.classList.toggle('is-active', thinkingFollow)
+
+  const renderKey = [
+    lastSessionKey,
+    snap.revision,
+    s.replay.index,
+    s.replay.isLive ? 1 : 0,
+    thinkingScope,
+    q,
+    thinkingAllCollapsed ? 1 : 0,
+    collapsedThinkingIds.size,
+    s.motion,
+    s.strings.tabThinking,
+  ].join('|')
+  if (!sessionChanged && renderKey === lastThinkingRenderKey) return
+  const isNewRevision = snap.revision !== lastThinkingRevision
+  lastThinkingRenderKey = renderKey
+  lastThinkingRevision = snap.revision
+
+  // 1. Progress Header Card
+  const isLiveThinking = p.phase === 'thinking' && s.replay.isLive
+  const isToolsPhase = p.phase === 'tools' && s.replay.isLive
+  const phaseLabel = isLiveThinking
+    ? s.strings.thinkingActive
+    : isToolsPhase
+      ? s.strings.thinkingToolsRunning
+      : p.phase === 'done'
+        ? s.strings.thinkingDone
+        : s.strings.thinkingIdle
+  const dotCls = isLiveThinking || isToolsPhase ? 'is-live' : p.phase === 'done' ? 'is-done' : ''
+  const liveElapsedHtml =
+    (isLiveThinking || isToolsPhase) && p.phaseStartedAt !== undefined
+      ? ` <span data-thinking-live-since="${p.phaseStartedAt}">${escapeHtml(formatLiveDuration(p.phaseStartedAt, s.strings.msUnit, s.strings.secUnit))}</span>`
+      : ''
+  const sourceLabel =
+    p.source === 'demo'
+      ? s.strings.demoLabel
+      : p.source === 'full'
+        ? s.strings.thinkingSourceFull
+        : s.strings.thinkingSourceCompact
+  const turnBadge = p.currentTurn > 0 ? `<span class="thinking-pill">T${p.currentTurn}/${Math.max(p.totalTurns, p.currentTurn)}</span>` : ''
+  const replayBadge = !s.replay.isLive
+    ? `<button type="button" class="thinking-copy-btn" id="ag-thinking-live-reset">● Live (${s.replay.index}/${s.replay.total})</button>`
+    : ''
+
+  const progressBarHtml = isLiveThinking
+    ? `<div class="thinking-bar-indeterminate"></div>`
+    : ''
+
+  const segItems = scoped
+  const segmentsHtml =
+    segItems.length > 0
+      ? `<div class="thinking-segments">${segItems
+          .map((e, i) => {
+            const weight = Math.max(1, Math.min(40, Math.round(e.charCount / 250) || 1))
+            const isLatest = i === segItems.length - 1
+            const isSub = e.from === 'agents'
+            const tip = `${e.turnNumber > 0 ? `T${e.turnNumber}` : 'Pre'}${e.stepIdx !== undefined ? ` #${e.stepIdx}` : ''} · ${formatCompactTokens(e.charCount)} ${s.strings.thinkingChars}${e.durationMs ? ` · ${formatCompactMs(e.durationMs, s.strings.msUnit, s.strings.secUnit)}` : ''}`
+            return `<button type="button" class="thinking-seg${isLatest ? ' is-latest' : ''}${isSub ? ' is-subagent' : ''}" data-thinking-id="${escapeHtml(e.id)}" style="flex:${weight} 1 0" title="${escapeHtml(tip)}"></button>`
+          })
+          .join('')}</div>`
+      : ''
+
+  const toolsHtml =
+    isToolsPhase && p.runningTools.length > 0
+      ? `<div class="thinking-tools-strip">${p.runningTools
+          .slice(0, 6)
+          .map(name => `<span class="thinking-tool-chip">${escapeHtml(name)}</span>`)
+          .join('')}</div>`
+      : ''
+
+  const activeChars = thinkingScope === 'turn' && p.currentTurn > 0 ? p.turnChars : p.totalChars
+  const activeMs = thinkingScope === 'turn' && p.currentTurn > 0 ? p.turnThinkingMs : p.totalThinkingMs
+  const stepRatio =
+    p.turnPlannerSteps > 0
+      ? `${p.turnThinkingSteps}/${p.turnPlannerSteps} ${s.strings.thinkingSteps}`
+      : `${p.totalThinkingSteps} ${s.strings.thinkingThoughts}`
+  const totalTimeBit = activeMs > 0 ? ` · Σ ${formatCompactMs(activeMs, s.strings.msUnit, s.strings.secUnit)}` : ''
+  const outTokBit = p.totalOutputTokens > 0 ? ` · out ${formatCompactTokens(p.totalOutputTokens)}` : ''
+
+  ui.thinkingProgress.innerHTML = `<div class="thinking-progress-card">
+    <div class="thinking-progress-head">
+      <span class="thinking-phase${isLiveThinking ? ' is-thinking' : ''}">
+        <span class="thinking-dot ${dotCls}"></span>
+        <span>${escapeHtml(phaseLabel)}${liveElapsedHtml}</span>
+      </span>
+      <span class="thinking-badges">
+        ${replayBadge}
+        ${turnBadge}
+        <span class="thinking-pill${p.source === 'full' ? ' is-accent' : ''}">${escapeHtml(sourceLabel)}</span>
+      </span>
+    </div>
+    ${progressBarHtml}
+    ${segmentsHtml}
+    ${toolsHtml}
+    <div class="thinking-metrics">
+      <span><strong>${p.totalThinkingSteps}</strong> ${escapeHtml(s.strings.thinkingThoughts)} · ${escapeHtml(stepRatio)}</span>
+      <span><strong>${escapeHtml(formatCompactTokens(activeChars))}</strong> ${escapeHtml(s.strings.thinkingChars)} (~${escapeHtml(formatCompactTokens(p.totalWords))} ${escapeHtml(s.strings.thinkingWords)})${escapeHtml(outTokBit)}${escapeHtml(totalTimeBit)}</span>
+    </div>
+  </div>`
+
+  // 2. Full Thinking Stream
+  const hasRunningCard = visible.some(e => e.status === 'run')
+  const livePlaceholderHtml =
+    isLiveThinking && !hasRunningCard
+      ? `<div class="thinking-live-card">
+          <span class="thinking-phase is-thinking"><span class="thinking-dot is-live"></span><span>${escapeHtml(s.strings.thinkingActive)}</span></span>
+          ${p.phaseStartedAt !== undefined ? `<span data-thinking-live-since="${p.phaseStartedAt}">${escapeHtml(formatLiveDuration(p.phaseStartedAt, s.strings.msUnit, s.strings.secUnit))}</span>` : ''}
+        </div>`
+      : ''
+
+  if (visible.length === 0 && !livePlaceholderHtml) {
+    ui.thinkingStream.innerHTML = `<div class="thinking-empty">${escapeHtml(s.strings.thinkingEmpty)}</div>`
+    return
+  }
+
+  ui.thinkingStream.innerHTML = `${visible.map(e => renderThinkingCard(e, s)).join('')}${livePlaceholderHtml}`
+
+  if (thinkingFollow && (isNewRevision || sessionChanged)) {
+    scrollToLatestThinking(ui.thinkingStream)
   }
 }
 
@@ -800,10 +1167,37 @@ function render(s: WebviewStateMessage): void {
     lastSessionKey = sessionKey
     openRowId = undefined
     selectedStepId = undefined
+    collapsedThinkingIds.clear()
+    thinkingAllCollapsed = false
+    lastThinkingRenderKey = ''
+    lastThinkingRevision = -1
   }
   state = s
   applyThemeVars(s)
+  app.classList.toggle('is-reduced-motion', s.motion === 'reduced')
   const ui = ensureShell()
+
+  const isThinkingTab = s.activeTab === 'thinking'
+  ui.mapControls.style.display = isThinkingTab ? 'none' : 'flex'
+  ui.mapPane.classList.toggle('is-hidden', isThinkingTab)
+  ui.thinkingPane.classList.toggle('is-hidden', !isThinkingTab)
+
+  ui.tabBar.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach(btn => {
+    const tab = btn.dataset.tab as ActiveTab | undefined
+    if (!tab) return
+    const active = s.activeTab === tab
+    btn.classList.toggle('is-active', active)
+    btn.setAttribute('aria-selected', String(active))
+    if (tab === 'map') {
+      btn.textContent = s.strings.tabMap
+    } else {
+      const count = s.thinking ? s.thinking.entries.length : s.thinkingMeta.count
+      const isLivePulse = (s.thinking ? s.thinking.progress.phase === 'thinking' : s.thinkingMeta.isThinking) && s.replay.isLive
+      const badgeHtml = count > 0 ? `<span class="tab-badge">${count}</span>` : ''
+      const pulseHtml = isLivePulse ? '<span class="tab-pulse"></span>' : ''
+      btn.innerHTML = `${pulseHtml}<span>${escapeHtml(s.strings.tabThinking)}</span>${badgeHtml}`
+    }
+  })
 
   const selectedVal = s.mode === 'demo' ? 'demo' : s.mode === 'auto' ? 'auto' : (s.activeSessionId ?? 'auto')
   const optionsList: Array<{ value: string; label: string }> = [
@@ -826,6 +1220,11 @@ function render(s: WebviewStateMessage): void {
     }
   }
   ui.select.value = selectedVal
+
+  if (isThinkingTab) {
+    renderThinkingTab(ui, s, sessionChanged)
+    return
+  }
 
   const detailTitles: Record<DetailLevel, string> = {
     compact: s.strings.detailCompact,
@@ -904,6 +1303,16 @@ window.addEventListener('message', event => {
 
 setInterval(() => {
   if (!state || !state.replay.isLive) return
+  if (state.activeTab === 'thinking') {
+    const liveEls = document.querySelectorAll<HTMLElement>('[data-thinking-live-since]')
+    liveEls.forEach(el => {
+      const since = Number(el.dataset.thinkingLiveSince)
+      if (Number.isFinite(since) && state) {
+        el.textContent = formatLiveDuration(since, state.strings.msUnit, state.strings.secUnit)
+      }
+    })
+    return
+  }
   const runningEls = document.querySelectorAll<HTMLElement>('.row[data-running="1"]')
   runningEls.forEach(el => {
     const startedAt = Number(el.dataset.started)

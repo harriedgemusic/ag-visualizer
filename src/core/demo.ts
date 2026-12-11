@@ -38,6 +38,7 @@ export const DEMO_TIMELINE: readonly DemoItem[] = [
       input_tokens: 48_000,
       cache_read_tokens: 0,
       output_tokens: 320,
+      thinking: 'First, let me read the workspace instructions in GEMINI.md and check the cache-design skill so I follow the repository conventions before touching any cache code.',
       tool_calls: [
         { name: 'read_file', args: { Path: '"/Users/dev/project/GEMINI.md"' } },
         { name: 'read_file', args: { Path: '"/Users/dev/project/.agents/skills/cache-design/SKILL.md"' } },
@@ -78,7 +79,7 @@ export const DEMO_TIMELINE: readonly DemoItem[] = [
       input_tokens: 72_000,
       cache_read_tokens: 46_000,
       output_tokens: 410,
-      thinking: 'Need to inspect store.ts around cache invalidation and search for existing TTL constants before spawning the audit subagent.',
+      thinking: 'Need to inspect store.ts around cache invalidation and search for existing TTL constants before spawning the audit subagent.\n\nPlan:\n1. Read src/cache/store.ts lines 12-48 to see how entries are keyed and expired.\n2. Grep for existing cache token/TTL references across src/.\n3. Check stale-while-revalidate patterns in TypeScript to avoid thundering herds.',
       tool_calls: [
         { name: 'read_file', args: { Path: '"/Users/dev/project/src/cache/store.ts"', StartLine: 12, EndLine: 48 } },
         { name: 'grep_search', args: { Query: '"SECRET_CACHE_TOKEN"', SearchPath: '"/Users/dev/project/src"' } },
@@ -131,6 +132,7 @@ export const DEMO_TIMELINE: readonly DemoItem[] = [
       input_tokens: 18_000,
       cache_read_tokens: 158_000,
       output_tokens: 510,
+      thinking: 'The store currently uses a plain Map with no bounded eviction or stampede protection. I will delegate two parallel checks:\n- Cache Audit Researcher: inspect eviction.ts and RFC 9111 caching headers.\n- Docs Preview Browser: verify the local dashboard preview renders cleanly.',
       tool_calls: [
         {
           name: 'invoke_subagent',
@@ -184,6 +186,7 @@ export const DEMO_TIMELINE: readonly DemoItem[] = [
       status: 'DONE',
       created_at: iso(2700),
       model: 'gemini-4-hydrogen-medium',
+      thinking: 'Auditing LRU eviction edge cases in eviction.ts and cross-checking stale-while-revalidate semantics against RFC 9111.',
       tool_calls: [
         { name: 'read_file', args: { Path: '"/Users/dev/project/src/cache/eviction.ts"' } },
         { name: 'read_url_content', args: { Url: '"https://user:pass@docs.example.dev/rfc9111?secret=1"' } },
@@ -261,6 +264,7 @@ export const DEMO_TIMELINE: readonly DemoItem[] = [
       input_tokens: 112_000,
       cache_read_tokens: 390_000,
       output_tokens: 680,
+      thinking: 'Both subagents finished and the hook reminded us to enforce strict TTL bounds.\n\nI will now create src/cache/resilient.ts with:\n- Bounded LRU capacity + hard maxTTL cap\n- In-flight request deduplication (singleflight) so concurrent misses share one upstream call\n- Graceful stale fallback when upstream throws\n\nThen I will wire ResilientCache into src/cache/store.ts.',
       tool_calls: [
         { name: 'write_file', args: { TargetFile: '"/Users/dev/project/src/cache/resilient.ts"', CodeContent: '"// secret"' } },
         { name: 'edit_file', args: { Path: '"/Users/dev/project/src/cache/store.ts"', Target: '"old"', Replacement: '"new"' } },
@@ -302,6 +306,7 @@ export const DEMO_TIMELINE: readonly DemoItem[] = [
       input_tokens: 185_000,
       cache_read_tokens: 560_000,
       output_tokens: 420,
+      thinking: 'The previous edit_file on store.ts missed the exact target block. Let me apply the corrected anchor around `export class` and immediately run the unit test suite to verify all 24 cache tests pass.',
       tool_calls: [
         { name: 'edit_file', args: { Path: '"/Users/dev/project/src/cache/store.ts"', Target: '"export class"', Replacement: '"export class"' } },
         {
@@ -401,6 +406,7 @@ export const DEMO_TIMELINE: readonly DemoItem[] = [
       input_tokens: 38_000,
       cache_read_tokens: 120_000,
       output_tokens: 360,
+      thinking: 'All 24 unit tests passed and walkthrough.md is saved. Context was compacted cleanly. Ready to present a concise summary of the resilient caching changes and verification results.',
       tool_calls: [],
     },
   },

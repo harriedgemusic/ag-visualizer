@@ -2,7 +2,8 @@ import fs from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 import { TranscriptReducer } from '../core/reducer'
 import type { Setup } from '../core/setup'
-import type { Board, SessionSummary, TranscriptStep } from '../core/types'
+import { ThinkingMetaTracker } from '../core/thinking'
+import type { Board, SessionSummary, ThinkingMeta, TranscriptStep } from '../core/types'
 import { childSessionsOf } from './discovery'
 
 const CHUNK_BYTES = 64 * 1024
@@ -23,6 +24,7 @@ type TailState = {
 
 export class TranscriptTailer {
   private _reducer: TranscriptReducer
+  private _thinkingMeta = new ThinkingMetaTracker()
   private _primary: TailState | null = null
   private _children = new Map<string, TailState>()
   private _pollTimer: NodeJS.Timeout | null = null
@@ -46,6 +48,10 @@ export class TranscriptTailer {
 
   board(): Board {
     return this._reducer.board()
+  }
+
+  thinkingMeta(): ThinkingMeta {
+    return this._thinkingMeta.meta()
   }
 
   updateSetup(setup: Setup, silent = false): void {
@@ -85,6 +91,7 @@ export class TranscriptTailer {
     if (this._disposed) return
     const gen = ++this._generation
     this._reducer.reset()
+    this._thinkingMeta.reset()
     if (this._primary) {
       this._primary.offset = 0
       this._primary.remainder = ''
@@ -121,6 +128,7 @@ export class TranscriptTailer {
     const nextIdle = Boolean(session && session.status === 'CASCADE_RUN_STATUS_IDLE' && !session.notFullyIdle)
     this._sessionIdle = nextIdle
     this._sessionMtimeMs = session?.mtimeMs ?? 0
+    this._thinkingMeta.setSessionIdle(nextIdle)
 
     if (session && session.id === this._activeSessionId && this._primary?.path === session.transcriptPath) {
       const gen = this._generation
@@ -135,6 +143,8 @@ export class TranscriptTailer {
     const gen = ++this._generation
     this.stopWatchers()
     this._reducer.reset()
+    this._thinkingMeta.reset()
+    this._thinkingMeta.setSessionIdle(nextIdle)
     this._activeSessionId = session?.id
 
     if (!session) {
@@ -220,6 +230,7 @@ export class TranscriptTailer {
     }
     if (changed && this._sessionIdle) {
       this._reducer.settleAllRunning(this._sessionMtimeMs)
+      this._thinkingMeta.setSessionIdle(true)
     }
     if (changed && !this._disposed && gen === this._generation) {
       this._onUpdate(this._reducer.board())
@@ -244,6 +255,8 @@ export class TranscriptTailer {
       state.skipPartialFirstLine = false
       if (state.from === 'core') {
         this._reducer.reset()
+        this._thinkingMeta.reset()
+        this._thinkingMeta.setSessionIdle(this._sessionIdle)
         for (const child of this._children.values()) {
           child.offset = 0
           child.remainder = ''
@@ -307,6 +320,10 @@ export class TranscriptTailer {
               from: state.from,
               agentId: state.agentId,
               subagentLabel: state.subagentLabel,
+            })
+            this._thinkingMeta.push(step, {
+              from: state.from,
+              agentId: state.agentId,
             })
             parsedAny = true
           } catch {

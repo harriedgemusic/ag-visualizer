@@ -14,6 +14,66 @@ export type Status = 'run' | 'ok' | 'err' | 'block'
 
 export type DetailLevel = 'compact' | 'verbose' | 'debug'
 
+export type ActiveTab = 'map' | 'thinking'
+
+export type ThinkingPhase = 'thinking' | 'tools' | 'done' | 'idle'
+
+export type ThinkingEntry = {
+  id: string
+  turnNumber: number
+  stepIdx?: number
+  at: number
+  startedAt?: number
+  durationMs?: number
+  status: 'run' | 'ok' | 'err'
+  model?: string
+  shortModel?: string
+  from: 'core' | 'agents'
+  agentId?: string
+  agentName?: string
+  text: string
+  charCount: number
+  wordCount: number
+  outputTokens?: number
+  inputTokens?: number
+  cacheReadTokens?: number
+  actions: string[]
+  isFinalAnswer?: boolean
+  isTruncated?: boolean
+}
+
+export type ThinkingProgress = {
+  phase: ThinkingPhase
+  phaseStartedAt?: number
+  currentTurn: number
+  totalTurns: number
+  turnThinkingSteps: number
+  turnPlannerSteps: number
+  totalThinkingSteps: number
+  totalChars: number
+  turnChars: number
+  totalWords: number
+  totalOutputTokens: number
+  totalThinkingMs: number
+  turnThinkingMs: number
+  runningTools: string[]
+  activeThinkingId?: string
+  source: 'full' | 'compact' | 'demo'
+  hasTruncated: boolean
+}
+
+export type ThinkingSnapshot = {
+  entries: ThinkingEntry[]
+  progress: ThinkingProgress
+  revision: number
+}
+
+export type ThinkingMeta = {
+  count: number
+  isThinking: boolean
+  phase: ThinkingPhase
+}
+
 export type EntryDebugPreview = {
   args?: string
   lineRange?: string
@@ -137,6 +197,7 @@ export type TranscriptStep = {
   content?: string
   tool_calls?: RawToolCall[] | string
   thinking?: string
+  truncated_fields?: string[]
 }
 
 export type SessionSummary = {

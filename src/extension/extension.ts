@@ -14,17 +14,22 @@ import { sliceBoardAt, turnIndices } from '../core/replay'
 import { STATIONS } from '../core/setup'
 import type { Setup } from '../core/setup'
 import { computeTokenStats, computeTurnSummaries, drawContextSparkline } from '../core/telemetry'
+import { ThinkingCollector } from '../core/thinking'
 import type {
+  ActiveTab,
   Board,
   DetailLevel,
   IdeUsageSummary,
   QuotaSnapshot,
   SessionSummary,
   StationId,
+  ThinkingMeta,
+  ThinkingSnapshot,
 } from '../core/types'
 import { listSessions, pickAutoSession, resolveAntigravityDirs } from '../watcher/discovery'
 import { readAntigravityQuota } from '../watcher/quota'
 import { TranscriptTailer } from '../watcher/tailer'
+import { ThinkingTailer } from '../watcher/thinking'
 import { readIdeTokenUsage } from '../watcher/usage'
 import type { FeedRowPayload, WebviewCommandMessage, WebviewStateMessage } from '../webview/protocol'
 import { buildSetup, isLightTheme, readUserOptions } from './config'
@@ -99,10 +104,13 @@ class MapController implements vscode.Disposable {
   private _context: vscode.ExtensionContext
   private _setup: Setup
   private _tailer: TranscriptTailer
+  private _thinkingTailer: ThinkingTailer
   private _sessions: SessionSummary[] = []
+  private _activeSession: SessionSummary | undefined
   private _mode: 'auto' | 'pinned' | 'demo' = 'auto'
   private _pinnedSessionId: string | undefined
   private _demoReducer: TranscriptReducer
+  private _demoThinking = new ThinkingCollector()
   private _demoTimer: NodeJS.Timeout | null = null
   private _demoIdx = 0
   private _demoBaseMs = 0
@@ -123,6 +131,7 @@ class MapController implements vscode.Disposable {
   private _lastMaxSessionMtime = 0
   private _statusBar: vscode.StatusBarItem
   private _targets = new Set<vscode.Webview>()
+  private _webviewTabs = new Map<vscode.Webview, ActiveTab>()
   private _targetDisposables = new Map<vscode.Webview, vscode.Disposable[]>()
   private _panel: vscode.WebviewPanel | undefined
   private _disposables: vscode.Disposable[] = []
@@ -133,8 +142,12 @@ class MapController implements vscode.Disposable {
     this._globalStorageParentDir = path.dirname(context.globalStorageUri.fsPath)
     this._setup = this.effectiveSetup()
     this._demoReducer = new TranscriptReducer(this._setup)
+    this._demoThinking.setSource('demo')
     this._tailer = new TranscriptTailer(this._setup, () => {
       if (this._mode !== 'demo') this.broadcast()
+    })
+    this._thinkingTailer = new ThinkingTailer(() => {
+      if (this._mode !== 'demo' && this.hasAnyThinkingTabOpen()) this.broadcast()
     })
 
     this._statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100)
@@ -182,9 +195,26 @@ class MapController implements vscode.Disposable {
     return this._context.globalState.get<unknown>(VIEW_MODE_KEY, 'svg') === 'braille' ? 'braille' : 'svg'
   }
 
+  private hasAnyThinkingTabOpen(): boolean {
+    for (const target of this._targets) {
+      if (this._webviewTabs.get(target) === 'thinking') return true
+    }
+    return false
+  }
+
+  private async syncThinkingTailer(): Promise<void> {
+    if (this._mode === 'demo' || !this.hasAnyThinkingTabOpen()) {
+      await this._thinkingTailer.detach()
+      return
+    }
+    await this._thinkingTailer.attach(this._activeSession, this._sessions)
+  }
+
   private rebuildDemoToCurrentIdx(): void {
     const count = Math.max(0, Math.min(DEMO_TIMELINE.length, this._demoIdx))
     this._demoReducer.reset()
+    this._demoThinking.reset()
+    this._demoThinking.setSource('demo')
     const firstIso = DEMO_TIMELINE[0]?.step.created_at
     const t0 = firstIso ? Date.parse(firstIso) : this._demoBaseMs
     for (let i = 0; i < count; i++) {
@@ -200,15 +230,15 @@ class MapController implements vscode.Disposable {
               .replace(/^Created At: .+$/m, `Created At: ${new Date(shiftedMs - 200).toISOString()}`)
               .replace(/^Completed At: .+$/m, `Completed At: ${new Date(shiftedMs).toISOString()}`)
           : rawStep.content
-      this._demoReducer.push(
-        { ...rawStep, created_at: shiftedCreatedAt, content: shiftedContent },
-        {
-          from: item.from,
-          subagentLabel: item.subagentLabel,
-          agentId: item.from === 'agents' ? 'demo-researcher' : undefined,
-          now: shiftedMs,
-        },
-      )
+      const shiftedStep = { ...rawStep, created_at: shiftedCreatedAt, content: shiftedContent }
+      const pushOpts = {
+        from: item.from,
+        subagentLabel: item.subagentLabel,
+        agentId: item.from === 'agents' ? 'demo-researcher' : undefined,
+        now: shiftedMs,
+      }
+      this._demoReducer.push(shiftedStep, pushOpts)
+      this._demoThinking.push(shiftedStep, pushOpts)
     }
   }
 
@@ -271,7 +301,11 @@ class MapController implements vscode.Disposable {
           const workspacePaths = (vscode.workspace.workspaceFolders ?? []).map(f => f.uri.fsPath)
           chosen = pickAutoSession(this._sessions, workspacePaths)
         }
+        this._activeSession = chosen
         await this._tailer.attach(chosen, this._sessions)
+        if (this.hasAnyThinkingTabOpen()) {
+          await this._thinkingTailer.attach(chosen, this._sessions)
+        }
       }
 
       if (prevActiveId !== this._tailer.activeSessionId) {
@@ -334,8 +368,11 @@ class MapController implements vscode.Disposable {
 
   attachWebview(webview: vscode.Webview): void {
     this._targets.add(webview)
+    if (!this._webviewTabs.has(webview)) {
+      this._webviewTabs.set(webview, 'map')
+    }
     const msgDisposable = webview.onDidReceiveMessage((msg: WebviewCommandMessage) => {
-      void this.handleMessage(msg).catch(() => {})
+      void this.handleMessage(webview, msg).catch(() => {})
     })
     this._targetDisposables.set(webview, [msgDisposable])
     this.postStateTo(webview)
@@ -343,10 +380,14 @@ class MapController implements vscode.Disposable {
 
   detachWebview(webview: vscode.Webview): void {
     this._targets.delete(webview)
+    this._webviewTabs.delete(webview)
     const list = this._targetDisposables.get(webview)
     if (list) {
       for (const d of list) d.dispose()
       this._targetDisposables.delete(webview)
+    }
+    if (!this.hasAnyThinkingTabOpen()) {
+      void this._thinkingTailer.detach().catch(() => {})
     }
   }
 
@@ -477,10 +518,13 @@ class MapController implements vscode.Disposable {
 
   private startDemo(): void {
     this.stopDemo()
+    void this._thinkingTailer.detach().catch(() => {})
     this._replayIndex = undefined
     this._selectedStation = undefined
     this._mode = 'demo'
     this._demoReducer.reset()
+    this._demoThinking.reset()
+    this._demoThinking.setSource('demo')
     this._demoIdx = 0
     this._demoBaseMs = Date.now()
     this._demoPaused = false
@@ -513,19 +557,19 @@ class MapController implements vscode.Disposable {
               .replace(/^Completed At: .+$/m, `Completed At: ${new Date(now).toISOString()}`)
           : rawStep.content
 
-      this._demoReducer.push(
-        {
-          ...rawStep,
-          created_at: shiftedCreatedAt,
-          content: shiftedContent,
-        },
-        {
-          from: item.from,
-          subagentLabel: item.subagentLabel,
-          agentId: item.from === 'agents' ? 'demo-researcher' : undefined,
-          now,
-        },
-      )
+      const shiftedStep = {
+        ...rawStep,
+        created_at: shiftedCreatedAt,
+        content: shiftedContent,
+      }
+      const pushOpts = {
+        from: item.from,
+        subagentLabel: item.subagentLabel,
+        agentId: item.from === 'agents' ? 'demo-researcher' : undefined,
+        now,
+      }
+      this._demoReducer.push(shiftedStep, pushOpts)
+      this._demoThinking.push(shiftedStep, pushOpts)
       this._demoIdx += 1
       this.broadcast()
       this.scheduleNextDemoStep()
@@ -539,12 +583,28 @@ class MapController implements vscode.Disposable {
     }
   }
 
-  private async handleMessage(msg: WebviewCommandMessage): Promise<void> {
+  private async handleMessage(webview: vscode.Webview, msg: WebviewCommandMessage): Promise<void> {
     if (!msg || typeof msg !== 'object') return
     switch (msg.type) {
       case 'ready':
-        this.broadcast()
+        this.postStateTo(webview)
         break
+      case 'setActiveTab': {
+        if (msg.tab !== 'map' && msg.tab !== 'thinking') return
+        this._webviewTabs.set(webview, msg.tab)
+        await this.syncThinkingTailer()
+        this.postStateTo(webview)
+        break
+      }
+      case 'copyThinking': {
+        if (typeof msg.entryId !== 'string' || !msg.entryId) return
+        const snap = this.currentThinkingSnapshot()
+        const entry = snap.entries.find(e => e.id === msg.entryId)
+        if (entry?.text) {
+          await vscode.env.clipboard.writeText(entry.text)
+        }
+        break
+      }
       case 'setZoom': {
         if (typeof msg.zoom !== 'number' || !Number.isFinite(msg.zoom)) return
         const clamped = Math.max(0.6, Math.min(1.4, Math.round(msg.zoom * 10) / 10))
@@ -624,7 +684,17 @@ class MapController implements vscode.Disposable {
     return this._mode === 'demo' ? this._demoReducer.board() : this._tailer.board()
   }
 
-  private buildStateMessage(): WebviewStateMessage {
+  private currentThinkingMeta(): ThinkingMeta {
+    if (this._mode === 'demo') return this._demoThinking.meta()
+    return this._thinkingTailer.isAttached ? this._thinkingTailer.meta() : this._tailer.thinkingMeta()
+  }
+
+  private currentThinkingSnapshot(replayUpToMs?: number, isReplay = false): ThinkingSnapshot {
+    if (this._mode === 'demo') return this._demoThinking.snapshot(replayUpToMs, isReplay)
+    return this._thinkingTailer.snapshot(replayUpToMs, isReplay)
+  }
+
+  private buildStateMessage(activeTab: ActiveTab = 'map'): WebviewStateMessage {
     const rawBoard = this.currentBoard()
     if (this._replayIndex !== undefined && this._replayIndex >= rawBoard.entries.length) {
       this._replayIndex = undefined
@@ -677,9 +747,18 @@ class MapController implements vscode.Disposable {
     const quota = this._setup.showQuota ? this._quota : undefined
     const quotaMatch = quota ? matchActiveModelInQuota(quota, board.model) : undefined
     const ideUsage = this._setup.showQuota ? this._ideUsage : undefined
+    const thinkingMeta = this.currentThinkingMeta()
+    const thinking =
+      activeTab === 'thinking'
+        ? this.currentThinkingSnapshot(renderNow, !frame.cursor.isLive)
+        : undefined
 
     return {
       type: 'state',
+      activeTab,
+      motion: this._setup.motion,
+      thinkingMeta,
+      ...(thinking ? { thinking } : {}),
       svg,
       brailleMap,
       markdownReport,
@@ -759,6 +838,30 @@ class MapController implements vscode.Disposable {
         quotaSynced: this._setup.t.quotaSynced,
         quotaWindow5h: this._setup.t.quotaWindow5h,
         quotaWindowWeekly: this._setup.t.quotaWindowWeekly,
+        tabMap: this._setup.t.tabMap,
+        tabThinking: this._setup.t.tabThinking,
+        thinkingEmpty: this._setup.t.thinkingEmpty,
+        thinkingActive: this._setup.t.thinkingActive,
+        thinkingToolsRunning: this._setup.t.thinkingToolsRunning,
+        thinkingDone: this._setup.t.thinkingDone,
+        thinkingIdle: this._setup.t.thinkingIdle,
+        thinkingAll: this._setup.t.thinkingAll,
+        thinkingCurrentTurn: this._setup.t.thinkingCurrentTurn,
+        thinkingFollow: this._setup.t.thinkingFollow,
+        thinkingExpandAll: this._setup.t.thinkingExpandAll,
+        thinkingCollapseAll: this._setup.t.thinkingCollapseAll,
+        thinkingSearchPlaceholder: this._setup.t.thinkingSearchPlaceholder,
+        thinkingCopy: this._setup.t.thinkingCopy,
+        thinkingCopied: this._setup.t.thinkingCopied,
+        thinkingChars: this._setup.t.thinkingChars,
+        thinkingWords: this._setup.t.thinkingWords,
+        thinkingThoughts: this._setup.t.thinkingThoughts,
+        thinkingSteps: this._setup.t.thinkingSteps,
+        thinkingSourceFull: this._setup.t.thinkingSourceFull,
+        thinkingSourceCompact: this._setup.t.thinkingSourceCompact,
+        thinkingTruncated: this._setup.t.thinkingTruncated,
+        thinkingFinalAnswer: this._setup.t.thinkingFinalAnswer,
+        thinkingSubagent: this._setup.t.thinkingSubagent,
       },
     }
   }
@@ -803,7 +906,8 @@ class MapController implements vscode.Disposable {
   }
 
   private postStateTo(webview: vscode.Webview): void {
-    const msg = this.buildStateMessage()
+    const tab = this._webviewTabs.get(webview) ?? 'map'
+    const msg = this.buildStateMessage(tab)
     void Promise.resolve(webview.postMessage(msg)).catch(() => {
       this.detachWebview(webview)
     })
@@ -813,8 +917,14 @@ class MapController implements vscode.Disposable {
     const board = this.currentBoard()
     this.updateStatusBar(board)
     if (this._targets.size === 0) return
-    const msg = this.buildStateMessage()
+    let mapMsg: WebviewStateMessage | undefined
+    let thinkingMsg: WebviewStateMessage | undefined
     for (const target of [...this._targets]) {
+      const tab = this._webviewTabs.get(target) ?? 'map'
+      const msg =
+        tab === 'thinking'
+          ? (thinkingMsg ??= this.buildStateMessage('thinking'))
+          : (mapMsg ??= this.buildStateMessage('map'))
       void Promise.resolve(target.postMessage(msg)).catch(() => {
         this.detachWebview(target)
       })
@@ -829,6 +939,7 @@ class MapController implements vscode.Disposable {
       this._discoveryTimer = null
     }
     this._tailer.dispose()
+    this._thinkingTailer.dispose()
     this._panel?.dispose()
     for (const d of this._disposables) d.dispose()
   }

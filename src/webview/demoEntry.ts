@@ -12,7 +12,8 @@ import { sliceBoardAt } from '../core/replay'
 import { setupFrom, STATIONS, type Setup } from '../core/setup'
 import { computeTokenStats, computeTurnSummaries, drawContextSparkline } from '../core/telemetry'
 import { LANGUAGES } from '../core/text'
-import type { Board, DetailLevel, IdeUsageSummary, QuotaSnapshot, StationId, UserOptions } from '../core/types'
+import { ThinkingCollector } from '../core/thinking'
+import type { ActiveTab, Board, DetailLevel, IdeUsageSummary, QuotaSnapshot, StationId, UserOptions } from '../core/types'
 
 const VALID_STATIONS = new Set<string>(STATIONS.map(s => s.id))
 const asStationId = (raw: string | null | undefined): StationId | undefined =>
@@ -58,6 +59,11 @@ const selLayout = document.getElementById('sel-layout') as HTMLSelectElement
 const selMotion = document.getElementById('sel-motion') as HTMLSelectElement
 const selDetail = document.getElementById('sel-detail') as HTMLSelectElement
 const detailGroupEl = document.getElementById('demo-detail-group') as HTMLElement
+const tabBarEl = document.getElementById('demo-tab-bar') as HTMLElement
+const mapPaneEl = document.getElementById('demo-map-pane') as HTMLElement
+const thinkingPaneEl = document.getElementById('demo-thinking-pane') as HTMLElement
+const thinkingProgressEl = document.getElementById('demo-thinking-progress') as HTMLElement
+const thinkingStreamEl = document.getElementById('demo-thinking-stream') as HTMLElement
 
 let options: UserOptions = {
   language: 'en',
@@ -72,6 +78,9 @@ let options: UserOptions = {
 
 let setup = setupFrom(options, 'en')
 let reducer = new TranscriptReducer(setup)
+let thinkingCollector = new ThinkingCollector()
+thinkingCollector.setSource('demo')
+let activeTab: ActiveTab = 'map'
 let idx = 0
 let playing = true
 let timer: number | null = null
@@ -388,6 +397,8 @@ function updateKeptPreview(): void {
 function rebuildToCurrentIdx(): void {
   const count = Math.max(0, Math.min(DEMO_TIMELINE.length, idx))
   reducer.reset()
+  thinkingCollector.reset()
+  thinkingCollector.setSource('demo')
   const firstIso = DEMO_TIMELINE[0]?.step.created_at
   const t0 = firstIso ? Date.parse(firstIso) : baseMs
   for (let i = 0; i < count; i++) {
@@ -402,15 +413,15 @@ function rebuildToCurrentIdx(): void {
             .replace(/^Created At: .+$/m, `Created At: ${new Date(shiftedMs - 200).toISOString()}`)
             .replace(/^Completed At: .+$/m, `Completed At: ${new Date(shiftedMs).toISOString()}`)
         : item.step.content
-    reducer.push(
-      { ...item.step, created_at: shiftedCreatedAt, content: shiftedContent },
-      {
-        from: item.from,
-        subagentLabel: item.subagentLabel,
-        agentId: item.from === 'agents' ? 'demo-researcher' : undefined,
-        now: shiftedMs,
-      },
-    )
+    const shiftedStep = { ...item.step, created_at: shiftedCreatedAt, content: shiftedContent }
+    const pushOpts = {
+      from: item.from,
+      subagentLabel: item.subagentLabel,
+      agentId: item.from === 'agents' ? 'demo-researcher' : undefined,
+      now: shiftedMs,
+    }
+    reducer.push(shiftedStep, pushOpts)
+    thinkingCollector.push(shiftedStep, pushOpts)
   }
   updateKeptPreview()
 }
@@ -436,6 +447,77 @@ function renderDemo(): void {
   document.documentElement.style.setProperty('--ag-accent', palette.accent)
   document.documentElement.style.setProperty('--ag-error', palette.red)
   document.documentElement.style.setProperty('--ag-panel', palette.raised)
+
+  const thinkSnap = thinkingCollector.snapshot(renderNow, !frame.cursor.isLive)
+  tabBarEl.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach(btn => {
+    const tab = btn.dataset.tab as ActiveTab | undefined
+    if (!tab) return
+    const isAct = activeTab === tab
+    btn.classList.toggle('is-active', isAct)
+    btn.setAttribute('aria-selected', String(isAct))
+    if (tab === 'map') {
+      btn.textContent = setup.t.tabMap
+    } else {
+      const n = thinkSnap.entries.length
+      btn.innerHTML = `<span>${esc(setup.t.tabThinking)}</span>${n > 0 ? `<span class="tab-badge">${n}</span>` : ''}`
+    }
+  })
+  mapPaneEl.style.display = activeTab === 'map' ? '' : 'none'
+  thinkingPaneEl.style.display = activeTab === 'thinking' ? '' : 'none'
+
+  if (activeTab === 'thinking') {
+    const p = thinkSnap.progress
+    const phaseLabel =
+      p.phase === 'thinking'
+        ? setup.t.thinkingActive
+        : p.phase === 'tools'
+          ? setup.t.thinkingToolsRunning
+          : p.phase === 'done'
+            ? setup.t.thinkingDone
+            : setup.t.thinkingIdle
+    const segs = thinkSnap.entries
+      .map((e, i) => {
+        const w = Math.max(1, Math.min(30, Math.round(e.charCount / 200) || 1))
+        const isLatest = i === thinkSnap.entries.length - 1
+        return `<span class="thinking-seg${isLatest ? ' is-latest' : ''}${e.from === 'agents' ? ' is-subagent' : ''}" style="flex:${w} 1 0"></span>`
+      })
+      .join('')
+    thinkingProgressEl.innerHTML = `<div class="thinking-progress-card">
+      <div class="thinking-progress-head">
+        <span class="thinking-phase${p.phase === 'thinking' ? ' is-thinking' : ''}">${p.phase === 'thinking' ? '● ' : p.phase === 'done' ? '✓ ' : ''}${esc(phaseLabel)}</span>
+        <span>${p.currentTurn > 0 ? `T${p.currentTurn}` : ''} · ${esc(setup.t.demoLabel)}</span>
+      </div>
+      ${segs ? `<div class="thinking-segments">${segs}</div>` : ''}
+      <div class="thinking-metrics">
+        <span>${p.totalThinkingSteps} ${esc(setup.t.thinkingThoughts)}</span>
+        <span>${esc(formatTokens(p.totalChars))} ${esc(setup.t.thinkingChars)} · ~${esc(formatTokens(p.totalWords))} ${esc(setup.t.thinkingWords)}${p.totalOutputTokens > 0 ? ` · out ${esc(formatTokens(p.totalOutputTokens))}` : ''}</span>
+      </div>
+    </div>`
+    if (thinkSnap.entries.length === 0) {
+      thinkingStreamEl.innerHTML = `<div class="thinking-empty">${esc(setup.t.thinkingEmpty)}</div>`
+    } else {
+      thinkingStreamEl.innerHTML = thinkSnap.entries
+        .map(e => {
+          const tag = `${e.turnNumber > 0 ? `T${e.turnNumber}` : 'Pre'}${e.stepIdx !== undefined ? ` · #${e.stepIdx}` : ''}`
+          const actions =
+            e.actions.length > 0
+              ? `<div class="thinking-actions"><span>→</span>${e.actions.map(a => `<span class="thinking-tool-chip">${esc(a)}</span>`).join('')}</div>`
+              : e.isFinalAnswer
+                ? `<div class="thinking-actions"><span>→ ${esc(setup.t.thinkingFinalAnswer)}</span></div>`
+                : ''
+          return `<div class="thinking-card">
+            <div class="thinking-card-head">
+              <strong>${esc(tag)}${e.agentName ? ` · ${esc(e.agentName)}` : ''}${e.shortModel ? ` · ${esc(e.shortModel)}` : ''}</strong>
+              <span>${esc(clockTime(e.at))} · ${esc(formatTokens(e.charCount))} ${esc(setup.t.thinkingChars)}</span>
+            </div>
+            <div class="thinking-body">${esc(e.text)}</div>
+            ${actions}
+          </div>`
+        })
+        .join('')
+      thinkingStreamEl.scrollTop = thinkingStreamEl.scrollHeight
+    }
+  }
 
   if (setup.detailLevel === 'debug') {
     debugBannerEl.style.display = 'flex'
@@ -649,15 +731,15 @@ function advanceOne(): boolean {
           .replace(/^Completed At: .+$/m, `Completed At: ${new Date(now).toISOString()}`)
       : item.step.content
 
-  reducer.push(
-    { ...item.step, created_at: shiftedCreatedAt, content: shiftedContent },
-    {
-      from: item.from,
-      subagentLabel: item.subagentLabel,
-      agentId: item.from === 'agents' ? 'demo-researcher' : undefined,
-      now,
-    },
-  )
+  const shiftedStep = { ...item.step, created_at: shiftedCreatedAt, content: shiftedContent }
+  const pushOpts = {
+    from: item.from,
+    subagentLabel: item.subagentLabel,
+    agentId: item.from === 'agents' ? 'demo-researcher' : undefined,
+    now,
+  }
+  reducer.push(shiftedStep, pushOpts)
+  thinkingCollector.push(shiftedStep, pushOpts)
 
   lastRawPreview = {
     from: item.from ?? 'core',
@@ -700,6 +782,8 @@ function restart(): void {
   selectedStepId = undefined
   baseMs = Date.now()
   reducer.reset()
+  thinkingCollector.reset()
+  thinkingCollector.setSource('demo')
   lastSvg = ''
   renderDemo()
   if (playing) schedule()
@@ -839,6 +923,15 @@ detailGroupEl.addEventListener('click', ev => {
   const lvl = btn?.dataset.detail as DetailLevel | undefined
   if (lvl === 'compact' || lvl === 'verbose' || lvl === 'debug') {
     setDemoDetail(lvl)
+  }
+})
+
+tabBarEl.addEventListener('click', ev => {
+  const btn = (ev.target as Element | null)?.closest('.tab-btn') as HTMLButtonElement | null
+  const tab = btn?.dataset.tab as ActiveTab | undefined
+  if (tab === 'map' || tab === 'thinking') {
+    activeTab = tab
+    renderDemo()
   }
 })
 
